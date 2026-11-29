@@ -1,4 +1,6 @@
 ![Tinyopt Builds](https://github.com/julien-michot/tinyopt/actions/workflows/build.yml/badge.svg)
+[![Docs](https://img.shields.io/badge/docs-online-blue.svg)](https://julien-michot.github.io/tinyopt/)
+[![Release](https://img.shields.io/github/v/release/julien-michot/tinyopt)](https://github.com/julien-michot/tinyopt/releases)
 
 ![Tinyopt Optimizer](data/tinyopt.jpeg)
 
@@ -66,7 +68,7 @@ faster than Ceres** across 10 shared dense double-precision cases.
 
 - Compared with Ceres TinySolver:
   - TinySolver was faster in the measured 2D and 3D double-precision cases.
-  - Tinyopt was about **1.1x slower** by geometric mean across 12 shared dense float/double cases.
+  - Tinyopt was about **5% slower** by geometric mean across 12 shared dense float/double cases.
 
 - For the tested sparse chains:
   - Tinyopt was about **3.5x faster than Ceres**.
@@ -207,6 +209,8 @@ Examples per language: [C](examples/c/README.md), [C++](examples/cpp/README.md),
 Browse the [C++ API documentation](https://julien-michot.github.io/tinyopt/api.html) or the
 [full documentation](https://julien-michot.github.io/tinyopt/).
 
+We've also re-written Tinyopt entirely in rust, check the [Tinyopt-rs](https://github.com/julien-michot/tinyopt-rs) repo.
+
 Have a look at our [API doc](https://github.com/julien-michot/tinyopt/blob/main/docs/api/cpp.md) or delve into
 the full doc at [ReadTheDocs](https://tinyopt.readthedocs.io/en/latest). For local development
 workflows, see [this guide](docs/development/benchmarking-and-profiling.md).
@@ -215,11 +219,9 @@ workflows, see [this guide](docs/development/benchmarking-and-profiling.md).
 
 Here is what is coming up. Don't trust too much the versions as I go with the flow.
 
-- [ ] Add fixed and bounded dimensions/parameters via traits
-- [ ] Add openmp
 - [ ] Add Python binding
-- [ ] Add more robust norms, optimizers (PCG), solvers (Adam, etc) and backend (cuda)
-- [ ] Add QP/SQP and root finding solvers (Newton-Raphson)
+- [ ] Add more robust norms, optimizers (PCG), solvers (Adam, etc)
+- [ ] Add constrained QP/SQP and root finding solvers (Newton-Raphson)
 - [ ] Add gradient-less optimizations
 - [ ] Add more tests, benchmarks.
 
@@ -247,9 +249,3 @@ in order to make `Tinyopt`, truly the fastest optimization library!
 
 Otherwise, have fun using `Tinyopt` ;)
 
-## Got Big Ideas (or Just Want to Chat Business)?
-
-If your business needs a super fast 🔥 Bundle Adjustment (BA) or multi-sensor **[SLAM](https://github.com/eta-vision/eta-slam-public)** or if `Tinyopt` is still taking its sweet time with your application and
-you're finding yourself drumming your fingers impatiently, don't despair!
-
-Feel free to give [me](https://github.com/julien-michot) a shout, I can probably help!
