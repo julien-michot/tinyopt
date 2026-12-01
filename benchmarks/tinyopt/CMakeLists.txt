@@ -1,5 +1,5 @@
 add_executable(tinyopt_bench_tinyopt dense.cpp densef.cpp sparse.cpp robust_pose.cpp
-  bundle_adjustment.cpp)
+  bundle_adjustment.cpp robust_parallel.cpp)
 add_benchmark_target(tinyopt_bench_tinyopt)
 # Sophus is only used by the pose benchmarks and is not part of the tinyopt interface.
 if(TARGET Sophus::Sophus)

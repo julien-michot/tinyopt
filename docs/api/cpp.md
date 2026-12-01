@@ -136,19 +136,23 @@ optimizations configured with `TINYOPT_ENFORCE_NO_DYNAMIC_ALLOCATIONS` stay seri
 all calls use the serial implementation.
 
 For automatic differentiation, a factor may instead return one scalar or column-vector residual
-block from a Jet-compatible callback:
+block, or a tuple of residual blocks, from a Jet-compatible callback. The return type selects the
+shape: keep returning one block for a single residual, and return a tuple only when the factor has
+multiple distinct blocks. Tuple blocks can use different robust losses and thresholds:
 
 ```cpp
 auto factor = [&](Index i, const auto& value) {
-  return value[i % 2] - target[i % 2];
+  const auto geometric = (value - target).eval();
+  const auto prior = (value - prior_target).eval();
+  return Residuals(losses::Huber(geometric, 1.0), losses::Cauchy(prior, 0.2));
 };
 const auto summary = OptimizeParallel(x, factors.size(), factor, options);
 ```
 
-Tinyopt differentiates each factor and accumulates its Gauss–Newton contribution. This overload
-supports one non-robust residual block per factor; use the explicit-accumulator form for robust
-residuals, multiple residual blocks, or custom Hessians. It requires optimizer autodiff to be
-enabled.
+Tinyopt differentiates each factor and accumulates each block's Gauss–Newton contribution. This
+overload supports scalar or vector blocks and requires optimizer autodiff to be enabled. Use the
+explicit-accumulator form for custom Hessians. The residual-wrapper API currently provides Huber,
+Cauchy, Tukey, Truncated, Arctan, GemanMcClure, and BlakeZisserman wrappers.
 
 ### Experimental SYCL factor accumulation
 

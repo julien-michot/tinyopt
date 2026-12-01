@@ -167,21 +167,22 @@ const auto block_summary = OptimizeParallel(block_x, 64, block_factor, options);
 ```
 
 For automatic differentiation, a factor can instead return one Jet-compatible scalar or
-column-vector residual block. Use a generic parameter type so the callback can be evaluated with
-Jets:
+column-vector residual block, or a tuple when it contains multiple distinct blocks. Returning one
+block keeps the single-residual form; use a tuple to mix plain residuals and robust losses. Use a
+generic parameter type so the callback can be evaluated with Jets:
 
 ```cpp
-auto residual_factor = [&](Index i, const auto& value) {
-  const Index coordinate = i % 2;
-  return value[coordinate] - target[coordinate];
+auto residual_factor = [&](Index, const auto& value) {
+  const auto measurement = (value - target).eval();
+  const auto prior = (value - prior_target).eval();
+  return Residuals(losses::Huber(measurement, 0.5), losses::Cauchy(prior, 0.2));
 };
 const auto autodiff_summary = OptimizeParallel(x, 64, residual_factor, options);
 ```
 
 Tinyopt differentiates each factor and accumulates its cost, gradient, and Gauss–Newton Hessian.
-This form supports one non-robust residual block per factor; use the explicit-accumulator form
-above for robust residuals, multiple residual blocks, or custom Hessians. Optimizer autodiff must
-be enabled.
+Tuple blocks are accumulated independently, so each may use a different robust loss and threshold.
+Use the explicit-accumulator form above for custom Hessians. Optimizer autodiff must be enabled.
 
 In parallel, each worker's sparse Hessian has the full problem dimensions but stores only the
 entries or blocks touched by its factors; Tinyopt merges the partial matrices before solving.
