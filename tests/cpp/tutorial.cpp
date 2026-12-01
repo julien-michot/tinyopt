@@ -1,7 +1,7 @@
 // Copyright 2026 Julien Michot.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <tinyopt/optimize_factors.h>
+#include <tinyopt/optimize_parallel.h>
 #include <tinyopt/params_wrapper.h>
 #include <tinyopt/tinyopt.h>
 #include <tinyopt/diff/gradient_check.h>
@@ -99,7 +99,7 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
   REQUIRE(diff::CheckGradient(factored_x, factor_accumulator, 1e-5, diff::Method::kCentral, false));
   Options factor_options;
   factor_options.num_threads = 4;
-  const auto factors_summary = OptimizeFactors(factored_x, kFactorCount, factor, factor_options);
+  const auto factors_summary = OptimizeParallel(factored_x, kFactorCount, factor, factor_options);
   REQUIRE(factors_summary.Succeeded());
   REQUIRE(factors_summary.Converged());
   REQUIRE((factored_x - factored_target).norm() < 1e-6);
@@ -117,7 +117,7 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
     return Cost(0.5 * residual.squaredNorm(), 2);
   };
   const auto block_factors_summary =
-      OptimizeFactors(block_factored_x, kFactorCount, block_factor, factor_options);
+      OptimizeParallel(block_factored_x, kFactorCount, block_factor, factor_options);
   REQUIRE(block_factors_summary.Succeeded());
   REQUIRE(block_factors_summary.Converged());
   REQUIRE((block_factored_x - block_factored_target).norm() < 1e-6);
@@ -126,7 +126,7 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
   Vec2 serial_factored_x = Vec2::Zero();
   Options serial_factor_options;
   const auto serial_factors_summary =
-      OptimizeFactors(serial_factored_x, kFactorCount, factor, serial_factor_options);
+      OptimizeParallel(serial_factored_x, kFactorCount, factor, serial_factor_options);
   REQUIRE(serial_factors_summary.Succeeded());
   REQUIRE(serial_factors_summary.Converged());
   REQUIRE((serial_factored_x - factored_x).norm() < 1e-12);

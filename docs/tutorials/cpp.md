@@ -126,13 +126,13 @@ projected. First-order solvers always project candidate tangent steps.
 
 ## 3b. Parallel accumulation of independent factors
 
-When each factor can safely update a private gradient and Hessian, `OptimizeFactors()` parallelizes
+When each factor can safely update a private gradient and Hessian, `OptimizeParallel()` parallelizes
 the factor loop and reduces the per-thread accumulators after evaluation. Set `num_threads` to the
 desired worker count; `0` selects the OpenMP runtime's maximum. A single-callback `Optimize()` call
 is deliberately not parallelized because its thread safety cannot be assumed.
 
 ```cpp
-#include <tinyopt/optimize_factors.h>
+#include <tinyopt/optimize_parallel.h>
 
 Vec2 x = Vec2::Zero();
 const Vec2 target(1.0, -2.0);
@@ -146,7 +146,7 @@ auto factor = [&](Index i, const Vec2& value, Vec2& gradient, Mat2& hessian) {
 
 Options options;
 options.num_threads = 8;
-const auto summary = OptimizeFactors(x, 64, factor, options);
+const auto summary = OptimizeParallel(x, 64, factor, options);
 ```
 
 The callback returns each factor's `Cost` and adds that factor's contribution to its provided
@@ -163,7 +163,7 @@ auto block_factor = [&](Index i, const Vec4& value, VecX& gradient, Hessian& hes
   hessian.block<2, 2>(block, block).diagonal().array() += 1.0;
   return Cost(0.5 * residual.squaredNorm(), 2);
 };
-const auto block_summary = OptimizeFactors(block_x, 64, block_factor, options);
+const auto block_summary = OptimizeParallel(block_x, 64, block_factor, options);
 ```
 
 In parallel, each worker's sparse Hessian has the full problem dimensions but stores only the
@@ -175,7 +175,7 @@ retains the serial result. If Tinyopt is built without OpenMP, or with
 
 ### Optional SYCL factor evaluation
 
-For an experimental device path, include `<tinyopt/optimize_factors_sycl.h>` and pass an AdaptiveCpp
+For an experimental device path, include `<tinyopt/optimize_parallel_sycl.h>` and pass an AdaptiveCpp
 SYCL queue. Unlike the CPU callback above, each factor must be device-callable, avoid host-only
 captures and dynamic allocation, and return a `SyclFactorContribution`:
 
@@ -183,7 +183,7 @@ captures and dynamic allocation, and return a `SyclFactorContribution`:
 #include <array>
 #include <sycl/sycl.hpp>
 
-#include <tinyopt/optimize_factors_sycl.h>
+#include <tinyopt/optimize_parallel_sycl.h>
 
 struct DeviceFactor {
   tinyopt::SyclFactorContribution<double, 2> operator()(
@@ -203,7 +203,7 @@ struct DeviceFactor {
 
 tinyopt::Vec2 x = tinyopt::Vec2::Zero();
 sycl::queue queue{sycl::gpu_selector_v};
-const auto summary = tinyopt::OptimizeFactors(queue, x, 128, DeviceFactor{});
+const auto summary = tinyopt::OptimizeParallel(queue, x, 128, DeviceFactor{});
 ```
 
 This overload supports fixed-size dense Eigen column vectors; the factor reduction runs on the

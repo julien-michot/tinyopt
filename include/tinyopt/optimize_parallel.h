@@ -57,7 +57,7 @@ void AddHessian(Hessian& target, const Hessian& source) {
       if (target.block_sizes() != source.block_sizes() ||
           target.block_counts() != source.block_counts()) {
         throw std::invalid_argument(
-            "Parallel OptimizeFactors block-sparse Hessian layouts must match");
+            "Parallel OptimizeParallel block-sparse Hessian layouts must match");
       }
       target.toSparse() += source.toSparse();
     }
@@ -70,7 +70,7 @@ void AddHessian(Hessian& target, const Hessian& source) {
 
 /// Optimize independently accumulated factors using per-thread normal-equation buffers.
 template <typename X_t, typename FactorFunction>
-inline Summary OptimizeFactors(X_t& x, Index num_factors, const FactorFunction& factor,
+inline Summary OptimizeParallel(X_t& x, Index num_factors, const FactorFunction& factor,
                                const Options& options = {}) {
   if (num_factors <= 0) throw std::invalid_argument("num_factors must be positive");
 

@@ -9,8 +9,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <tinyopt/diff/gradient_check.h>
-#include <tinyopt/optimize_factors.h>
-#include <tinyopt/optimize_factors_sycl.h>
+#include <tinyopt/optimize_parallel.h>
+#include <tinyopt/optimize_parallel_sycl.h>
 
 using Catch::Approx;
 using namespace tinyopt;
@@ -68,12 +68,12 @@ void CheckFactorOptimization(sycl::queue& queue) {
     }
     return Cost(contribution.cost, contribution.num_residuals);
   };
-  const Summary cpu_result = OptimizeFactors(cpu_value, kFactorCount, cpu_factor, options);
+  const Summary cpu_result = OptimizeParallel(cpu_value, kFactorCount, cpu_factor, options);
   REQUIRE(cpu_result.Succeeded());
   REQUIRE(cpu_result.Converged());
 
   Vec2 sycl_value = initial_value;
-  const Summary sycl_result = OptimizeFactors(queue, sycl_value, kFactorCount, factor, options);
+  const Summary sycl_result = OptimizeParallel(queue, sycl_value, kFactorCount, factor, options);
   REQUIRE(sycl_result.Succeeded());
   REQUIRE(sycl_result.Converged());
   REQUIRE((sycl_value - target).norm() < 1e-8);
@@ -81,13 +81,13 @@ void CheckFactorOptimization(sycl::queue& queue) {
   REQUIRE(sycl_result.final_cost.cost == Approx(cpu_result.final_cost.cost).margin(1e-10));
   REQUIRE(sycl_result.final_cost.cost < 1e-12);
 
-  REQUIRE_THROWS_AS(OptimizeFactors(queue, sycl_value, 0, factor, options), std::invalid_argument);
+  REQUIRE_THROWS_AS(OptimizeParallel(queue, sycl_value, 0, factor, options), std::invalid_argument);
 }
 
 }  // namespace
 
 #if !defined(TINYOPT_SYCL_TEST_GPU_ONLY)
-TEST_CASE("SYCL OptimizeFactors computes and reduces CPU factors") {
+TEST_CASE("SYCL OptimizeParallel computes and reduces CPU factors") {
   sycl::queue queue{sycl::cpu_selector_v};
   REQUIRE(queue.get_device().is_cpu());
   CheckFactorOptimization(queue);
@@ -95,7 +95,7 @@ TEST_CASE("SYCL OptimizeFactors computes and reduces CPU factors") {
 #endif
 
 #if defined(TINYOPT_SYCL_TEST_GPU)
-TEST_CASE("SYCL OptimizeFactors computes and reduces GPU factors") {
+TEST_CASE("SYCL OptimizeParallel computes and reduces GPU factors") {
   const auto devices = sycl::device::get_devices(sycl::info::device_type::gpu);
   if (devices.empty()) SKIP("No SYCL GPU device is available");
   sycl::queue queue{devices.front()};

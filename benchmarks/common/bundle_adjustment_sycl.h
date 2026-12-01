@@ -6,7 +6,7 @@
 #include <array>
 #include <cstddef>
 
-#include <tinyopt/optimize_factors_sycl.h>
+#include <tinyopt/optimize_parallel_sycl.h>
 
 namespace tinyopt::benchmark::bundle_adjustment_sycl {
 
