@@ -60,11 +60,38 @@ TEST_CASE("BA block-sparse", "[benchmark][bundle-adjustment][sparse]") {
 }
 
 #if defined(TINYOPT_USE_OPENMP)
-// This benchmark runs the complete LM solve: OpenMP parallelizes the CPU block-sparse
-// accumulation, while the block-sparse linear solver and parameter updates remain on the host.
+struct BundleAdjustmentFactor {
+  using Hessian = BlockSparseLoss::Hessian;
+
+  Cost operator()(Index index, const Problem& problem, Vector<double, Dynamic>& gradient,
+                  Hessian& hessian) const {
+    const auto& observation = problem.observations[static_cast<std::size_t>(index)];
+    const Camera& camera = problem.initial_cameras[observation.camera];
+    const Point& point = problem.initial_points[observation.point];
+    Eigen::Matrix<double, 2, 6> camera_jacobian;
+    Eigen::Matrix<double, 2, 3> point_jacobian;
+    ImagePoint projected;
+    ProjectionJacobians(camera, point, projected, camera_jacobian, point_jacobian);
+    const ImagePoint residual = projected - observation.measurement;
+    const Index camera_start = observation.camera * 6;
+    const Index point_start = problem.CameraCount() * 6 + observation.point * 3;
+    gradient.segment<6>(camera_start).noalias() += camera_jacobian.transpose() * residual;
+    gradient.segment<3>(point_start).noalias() += point_jacobian.transpose() * residual;
+    hessian.block<6, 6>(observation.camera, observation.camera).noalias() +=
+        camera_jacobian.transpose() * camera_jacobian;
+    hessian.block<3, 3>(observation.point, observation.point).noalias() +=
+        point_jacobian.transpose() * point_jacobian;
+    hessian.block<6, 3>(observation.camera, observation.point).noalias() +=
+        camera_jacobian.transpose() * point_jacobian;
+    return Cost(0.5 * residual.squaredNorm(), 2);
+  }
+};
+
+// This benchmark runs the complete LM solve through OptimizeFactors(): factor work is parallel,
+// while the block-sparse linear solve and parameter updates remain on the host.
 TEST_CASE("BA block-sparse multithread", "[benchmark][mt]") {
   const Problem problem = MakeProblem(100, 50000);
-  const BlockSparseLoss loss;
+  const BundleAdjustmentFactor factor;
   struct Result {
     double cost;
     int iterations;
@@ -74,9 +101,8 @@ TEST_CASE("BA block-sparse multithread", "[benchmark][mt]") {
     Options options = CreateBundleAdjustmentOptions();
     options.num_threads = num_threads;
     options.stop.max_consec_failures = 3;
-    loss.set_num_threads(num_threads);
-    lm::Optimizer<BlockSparseLoss::Hessian> optimizer(options);
-    const auto& result = optimizer(state, loss);
+    const auto result =
+        OptimizeFactors(state, static_cast<Index>(state.observations.size()), factor, options);
     REQUIRE(result.Succeeded());
     REQUIRE(result.Converged());
     return Result{result.final_cost.cost, result.num_iters};

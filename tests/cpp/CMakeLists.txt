@@ -102,6 +102,9 @@ add_test_target(tinyopt_test_parameter_pack)
 add_executable(tinyopt_test_tutorial tutorial.cpp)
 add_test_target(tinyopt_test_tutorial)
 
+add_executable(tinyopt_test_optimize_factors optimize_factors.cpp)
+add_test_target(tinyopt_test_optimize_factors)
+
 if(TINYOPT_BUILD_SYCL)
   add_executable(tinyopt_test_optimize_factors_sycl optimize_factors_sycl.cpp)
   if(TINYOPT_SYCL_TEST_GPU)

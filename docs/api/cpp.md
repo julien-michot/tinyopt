@@ -114,7 +114,8 @@ OpenMP support is enabled by default when available. Set `Options::num_threads` 
 parallel operations (`1` keeps the serial path, `0` uses the available maximum). Ordinary
 single-callback `Optimize()` functions remain serial because Tinyopt cannot assume that a user
 callback is thread-safe. For independent factors, use `OptimizeFactors()` and accumulate each
-factor's cost, gradient, and dense Hessian into the supplied thread-local accumulators:
+factor's cost, gradient, and Hessian into the supplied thread-local accumulators. The callback may
+use a dense Hessian, an Eigen sparse matrix, or a Tinyopt block-sparse matrix:
 
 ```cpp
 Options options;
@@ -123,10 +124,16 @@ const auto summary = OptimizeFactors(x, factors.size(), factor, options);
 ```
 
 The callback has the form
-`Cost(Index factor_index, const X& x, Gradient& gradient, Hessian& hessian)`. Parallel reductions
-may change floating-point summation order; using one thread retains the usual serial accumulation
-order. Fixed-size optimizations configured with `TINYOPT_ENFORCE_NO_DYNAMIC_ALLOCATIONS` stay
-serial. Without OpenMP, all calls use the serial implementation.
+`Cost(Index factor_index, const X& x, Gradient& gradient, Hessian& hessian)`. For sparse and
+block-sparse Hessians, each worker accumulates into a private matrix with the full problem
+dimensions; only entries or blocks touched by that worker's factors are stored. Partial Hessians
+are merged before the linear solve. Factors must add their contributions to the supplied matrices;
+for example, sparse factors should use `coeffRef(row, col) += value`, not replace the matrix with
+`setFromTriplets()`. Overlapping entries or blocks can be present in more than one worker's partial
+Hessian, so peak memory depends on factor overlap and thread count. Parallel reductions may change
+floating-point summation order; using one thread retains the serial accumulation order. Fixed-size
+optimizations configured with `TINYOPT_ENFORCE_NO_DYNAMIC_ALLOCATIONS` stay serial. Without OpenMP,
+all calls use the serial implementation.
 
 ### Experimental SYCL factor accumulation
 
