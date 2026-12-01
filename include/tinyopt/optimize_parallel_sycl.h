@@ -120,9 +120,9 @@ class SyclFactorAccumulator {
 ///
 /// The factor must be device-copyable and return its cost, residual count, gradient, and Hessian
 /// contribution in a SyclFactorContribution. Existing host callbacks remain available through the
-/// non-SYCL OptimizeFactors() overload in optimize_factors.h.
+/// non-SYCL OptimizeParallel() overload in optimize_parallel.h.
 template <typename X_t, typename FactorFunction>
-inline Summary OptimizeFactors(sycl::queue& queue, X_t& x, Index num_factors,
+inline Summary OptimizeParallel(sycl::queue& queue, X_t& x, Index num_factors,
                                FactorFunction factor, const Options& options = {}) {
   using Scalar = typename traits::params_trait<X_t>::Scalar;
   constexpr int Dims = traits::params_trait<X_t>::Dims;

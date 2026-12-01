@@ -107,20 +107,20 @@ See [CMake Options](../guides/cmake-options.md) for the default values and confi
 
 ### Parallel factor accumulation
 
-Include `<tinyopt/optimize_factors.h>` to use `OptimizeFactors()` directly, or include
+Include `<tinyopt/optimize_parallel.h>` to use `OptimizeParallel()` directly, or include
 `<tinyopt/tinyopt.h>` for the umbrella API.
 
 OpenMP support is enabled by default when available. Set `Options::num_threads` to control
 parallel operations (`1` keeps the serial path, `0` uses the available maximum). Ordinary
 single-callback `Optimize()` functions remain serial because Tinyopt cannot assume that a user
-callback is thread-safe. For independent factors, use `OptimizeFactors()` and accumulate each
+callback is thread-safe. For independent factors, use `OptimizeParallel()` and accumulate each
 factor's cost, gradient, and Hessian into the supplied thread-local accumulators. The callback may
 use a dense Hessian, an Eigen sparse matrix, or a Tinyopt block-sparse matrix:
 
 ```cpp
 Options options;
 options.num_threads = 8;
-const auto summary = OptimizeFactors(x, factors.size(), factor, options);
+const auto summary = OptimizeParallel(x, factors.size(), factor, options);
 ```
 
 The callback has the form
@@ -137,7 +137,7 @@ all calls use the serial implementation.
 
 ### Experimental SYCL factor accumulation
 
-The optional `<tinyopt/optimize_factors_sycl.h>` header defines a distinct overload that accepts a
+The optional `<tinyopt/optimize_parallel_sycl.h>` header defines a distinct overload that accepts a
 `sycl::queue` and a device-callable factor returning `SyclFactorContribution<Scalar, Dims>`. It
 currently supports fixed-size dense floating-point Eigen column vectors only. Factor code and its
 captures must be valid in a device kernel; arbitrary host callbacks, dynamic or sparse parameter

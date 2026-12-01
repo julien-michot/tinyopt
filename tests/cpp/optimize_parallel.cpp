@@ -6,12 +6,12 @@
 
 #include <utility>
 
-#include <tinyopt/optimize_factors.h>
+#include <tinyopt/optimize_parallel.h>
 #include <tinyopt/diff/gradient_check.h>
 
 using namespace tinyopt;
 
-TEST_CASE("OptimizeFactors accumulates sparse Hessians across workers") {
+TEST_CASE("OptimizeParallel accumulates sparse Hessians across workers") {
   constexpr Index kFactorCount = 128;
   VecX target(4);
   target << 1.0, -2.0, 0.5, 3.0;
@@ -44,7 +44,7 @@ TEST_CASE("OptimizeFactors accumulates sparse Hessians across workers") {
     options.exp.measure_time = false;
     options.exp.save_history = false;
     options.log.enable = false;
-    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    const Summary summary = OptimizeParallel(value, kFactorCount, factor, options);
     REQUIRE(summary.Succeeded());
     REQUIRE(summary.Converged());
     REQUIRE((value - target).norm() < 1e-6);
@@ -57,7 +57,7 @@ TEST_CASE("OptimizeFactors accumulates sparse Hessians across workers") {
   REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
 }
 
-TEST_CASE("OptimizeFactors accumulates block-sparse Hessians across workers") {
+TEST_CASE("OptimizeParallel accumulates block-sparse Hessians across workers") {
   constexpr Index kFactorCount = 128;
   VecX target(5);
   target << 1.0, -2.0, 0.5, 3.0, -1.0;
@@ -95,7 +95,7 @@ TEST_CASE("OptimizeFactors accumulates block-sparse Hessians across workers") {
     options.exp.measure_time = false;
     options.exp.save_history = false;
     options.log.enable = false;
-    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    const Summary summary = OptimizeParallel(value, kFactorCount, factor, options);
     REQUIRE(summary.Succeeded());
     REQUIRE(summary.Converged());
     REQUIRE((value - target).norm() < 1e-6);
@@ -108,7 +108,7 @@ TEST_CASE("OptimizeFactors accumulates block-sparse Hessians across workers") {
   REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
 }
 
-TEST_CASE("OptimizeFactors accumulates runtime block-sparse Hessians across workers") {
+TEST_CASE("OptimizeParallel accumulates runtime block-sparse Hessians across workers") {
   constexpr Index kFactorCount = 128;
   VecX target(4);
   target << 1.0, -2.0, 0.5, 3.0;
@@ -146,7 +146,7 @@ TEST_CASE("OptimizeFactors accumulates runtime block-sparse Hessians across work
     options.exp.measure_time = false;
     options.exp.save_history = false;
     options.log.enable = false;
-    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    const Summary summary = OptimizeParallel(value, kFactorCount, factor, options);
     REQUIRE(summary.Succeeded());
     REQUIRE(summary.Converged());
     REQUIRE((value - target).norm() < 1e-6);

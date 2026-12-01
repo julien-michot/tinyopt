@@ -87,7 +87,7 @@ struct BundleAdjustmentFactor {
   }
 };
 
-// This benchmark runs the complete LM solve through OptimizeFactors(): factor work is parallel,
+// This benchmark runs the complete LM solve through OptimizeParallel(): factor work is parallel,
 // while the block-sparse linear solve and parameter updates remain on the host.
 TEST_CASE("BA block-sparse multithread", "[benchmark][mt]") {
   const Problem problem = MakeProblem(100, 50000);
@@ -102,7 +102,7 @@ TEST_CASE("BA block-sparse multithread", "[benchmark][mt]") {
     options.num_threads = num_threads;
     options.stop.max_consec_failures = 3;
     const auto result =
-        OptimizeFactors(state, static_cast<Index>(state.observations.size()), factor, options);
+        OptimizeParallel(state, static_cast<Index>(state.observations.size()), factor, options);
     REQUIRE(result.Succeeded());
     REQUIRE(result.Converged());
     return Result{result.final_cost.cost, result.num_iters};
@@ -161,7 +161,7 @@ TEST_CASE("Indexed factor accumulation multithread", "[mt]") {
     options.exp.measure_time = false;
     options.exp.save_history = false;
     options.log.enable = false;
-    const Summary result = OptimizeFactors(value, kFactorCount, factor, options);
+    const Summary result = OptimizeParallel(value, kFactorCount, factor, options);
     REQUIRE(result.Succeeded());
     REQUIRE(result.Converged());
     REQUIRE((value - target).norm() < 1e-6);

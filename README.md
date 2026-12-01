@@ -38,7 +38,7 @@ block-sparse optimization problems.
 
 An optional SYCL API can evaluate independent factor contributions on an AdaptiveCpp device while
 Tinyopt keeps the optimizer and linear solve on the host. This is a separate API from the existing
-CPU/OpenMP `OptimizeFactors()` callback: SYCL factors must be device-callable and return fixed-size
+CPU/OpenMP `OptimizeParallel()` callback: SYCL factors must be device-callable and return fixed-size
 dense cost, gradient, and Hessian contributions. The public API remains limited to fixed-size dense
 parameter vectors; it is intended for small dense problems such as pose optimization, not large BA.
 

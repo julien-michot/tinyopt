@@ -13,8 +13,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <tinyopt/diff/gradient_check.h>
-#include <tinyopt/optimize_factors.h>
-#include <tinyopt/optimize_factors_sycl.h>
+#include <tinyopt/optimize_parallel.h>
+#include <tinyopt/optimize_parallel_sycl.h>
 
 #include "bundle_adjustment_sycl.h"
 #include "bundle_adjustment_sycl_sparse.h"
@@ -65,7 +65,7 @@ TEST_CASE("SYCL BA factor accumulation", "[benchmark][sycl][bundle-adjustment]")
                                  Matrix<double, Dims, Dims>& hessian) {
       return AccumulateCpuFactor(factor, index, x, gradient, hessian);
     };
-    const Summary result = OptimizeFactors(value, FactorCount, host_factor, run_options);
+    const Summary result = OptimizeParallel(value, FactorCount, host_factor, run_options);
     REQUIRE(result.Succeeded());
     REQUIRE(result.Converged());
     REQUIRE((value - target).norm() < 1e-5);
@@ -75,7 +75,7 @@ TEST_CASE("SYCL BA factor accumulation", "[benchmark][sycl][bundle-adjustment]")
   sycl::queue queue{sycl::gpu_selector_v};
   REQUIRE(queue.get_device().is_gpu());
   Parameters sycl_value = initial_value;
-  const Summary sycl_result = OptimizeFactors(queue, sycl_value, FactorCount, factor, options);
+  const Summary sycl_result = OptimizeParallel(queue, sycl_value, FactorCount, factor, options);
   REQUIRE(sycl_result.Succeeded());
   REQUIRE(sycl_result.Converged());
   REQUIRE((sycl_value - target).norm() < 1e-5);
@@ -93,7 +93,7 @@ TEST_CASE("SYCL BA factor accumulation", "[benchmark][sycl][bundle-adjustment]")
 #endif
   BENCHMARK("AdaptiveCpp CUDA") {
     Parameters value = initial_value;
-    const Summary result = OptimizeFactors(queue, value, FactorCount, factor, options);
+    const Summary result = OptimizeParallel(queue, value, FactorCount, factor, options);
     REQUIRE(result.Succeeded());
     REQUIRE(result.Converged());
     return result.final_cost.cost;

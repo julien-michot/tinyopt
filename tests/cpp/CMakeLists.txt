@@ -102,20 +102,20 @@ add_test_target(tinyopt_test_parameter_pack)
 add_executable(tinyopt_test_tutorial tutorial.cpp)
 add_test_target(tinyopt_test_tutorial)
 
-add_executable(tinyopt_test_optimize_factors optimize_factors.cpp)
-add_test_target(tinyopt_test_optimize_factors)
+add_executable(tinyopt_test_optimize_parallel optimize_parallel.cpp)
+add_test_target(tinyopt_test_optimize_parallel)
 
 if(TINYOPT_BUILD_SYCL)
-  add_executable(tinyopt_test_optimize_factors_sycl optimize_factors_sycl.cpp)
+  add_executable(tinyopt_test_optimize_parallel_sycl optimize_parallel_sycl.cpp)
   if(TINYOPT_SYCL_TEST_GPU)
-    target_compile_definitions(tinyopt_test_optimize_factors_sycl
+    target_compile_definitions(tinyopt_test_optimize_parallel_sycl
                                PRIVATE TINYOPT_SYCL_TEST_GPU)
   endif()
   if(TINYOPT_SYCL_TEST_GPU_ONLY)
-    target_compile_definitions(tinyopt_test_optimize_factors_sycl
+    target_compile_definitions(tinyopt_test_optimize_parallel_sycl
                                PRIVATE TINYOPT_SYCL_TEST_GPU_ONLY)
   endif()
-  add_test_target(tinyopt_test_optimize_factors_sycl)
+  add_test_target(tinyopt_test_optimize_parallel_sycl)
 endif()
 
 add_executable(tinyopt_test_tutorial_losses tutorial_losses.cpp)
