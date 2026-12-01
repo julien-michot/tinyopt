@@ -1,0 +1,160 @@
+// Copyright 2026 Julien Michot.
+// SPDX-License-Identifier: Apache-2.0
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <utility>
+
+#include <tinyopt/optimize_factors.h>
+#include <tinyopt/diff/gradient_check.h>
+
+using namespace tinyopt;
+
+TEST_CASE("OptimizeFactors accumulates sparse Hessians across workers") {
+  constexpr Index kFactorCount = 128;
+  VecX target(4);
+  target << 1.0, -2.0, 0.5, 3.0;
+  const VecX initial = VecX::Zero(4);
+  auto factor = [&](Index index, const VecX& value, VecX& gradient, SparseMat& hessian) {
+    const Index coordinate = index % target.size();
+    const double residual = value[coordinate] - target[coordinate];
+    gradient[coordinate] += residual;
+    hessian.coeffRef(coordinate, coordinate) += 1.0;
+    return Cost(0.5 * residual * residual, 1);
+  };
+  auto cost = [&](const VecX& value, auto& gradient) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const Index coordinate = index % target.size();
+      const double residual = value[coordinate] - target[coordinate];
+      if constexpr (!traits::is_nullptr_v<decltype(gradient)>)
+        gradient[coordinate] += residual;
+      total += 0.5 * residual * residual;
+    }
+    return total;
+  };
+  REQUIRE(diff::CheckGradient(initial, cost, 1e-5, diff::Method::kCentral, false));
+
+  auto optimize = [&](std::uint16_t num_threads) {
+    VecX value = initial;
+    Options options(Options::Solver::LevenbergMarquardt);
+    options.num_threads = num_threads;
+    options.stop.max_iters = 20;
+    options.exp.measure_time = false;
+    options.exp.save_history = false;
+    options.log.enable = false;
+    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    REQUIRE(summary.Succeeded());
+    REQUIRE(summary.Converged());
+    REQUIRE((value - target).norm() < 1e-6);
+    return std::pair{value, summary.final_cost.cost};
+  };
+
+  const auto [serial_value, serial_cost] = optimize(1);
+  const auto [parallel_value, parallel_cost] = optimize(4);
+  REQUIRE((parallel_value - serial_value).norm() < 1e-12);
+  REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
+}
+
+TEST_CASE("OptimizeFactors accumulates block-sparse Hessians across workers") {
+  constexpr Index kFactorCount = 128;
+  VecX target(5);
+  target << 1.0, -2.0, 0.5, 3.0, -1.0;
+  const VecX initial = VecX::Zero(5);
+  using Hessian = BlockSparseMatrix<double, 2, 3>;
+  auto factor = [&](Index index, const VecX& value, VecX& gradient, Hessian& hessian) {
+    const Index coordinate = index % target.size();
+    const double residual = value[coordinate] - target[coordinate];
+    gradient[coordinate] += residual;
+    if (coordinate < 2) {
+      hessian.block<2, 2>(0, 0)(coordinate, coordinate) += 1.0;
+    } else {
+      hessian.block<3, 3>(0, 0)(coordinate - 2, coordinate - 2) += 1.0;
+    }
+    return Cost(0.5 * residual * residual, 1);
+  };
+  auto cost = [&](const VecX& value, auto& gradient) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const Index coordinate = index % target.size();
+      const double residual = value[coordinate] - target[coordinate];
+      if constexpr (!traits::is_nullptr_v<decltype(gradient)>)
+        gradient[coordinate] += residual;
+      total += 0.5 * residual * residual;
+    }
+    return total;
+  };
+  REQUIRE(diff::CheckGradient(initial, cost, 1e-5, diff::Method::kCentral, false));
+
+  auto optimize = [&](std::uint16_t num_threads) {
+    VecX value = initial;
+    Options options(Options::Solver::LevenbergMarquardt);
+    options.num_threads = num_threads;
+    options.stop.max_iters = 20;
+    options.exp.measure_time = false;
+    options.exp.save_history = false;
+    options.log.enable = false;
+    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    REQUIRE(summary.Succeeded());
+    REQUIRE(summary.Converged());
+    REQUIRE((value - target).norm() < 1e-6);
+    return std::pair{value, summary.final_cost.cost};
+  };
+
+  const auto [serial_value, serial_cost] = optimize(1);
+  const auto [parallel_value, parallel_cost] = optimize(4);
+  REQUIRE((parallel_value - serial_value).norm() < 1e-12);
+  REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
+}
+
+TEST_CASE("OptimizeFactors accumulates runtime block-sparse Hessians across workers") {
+  constexpr Index kFactorCount = 128;
+  VecX target(4);
+  target << 1.0, -2.0, 0.5, 3.0;
+  const VecX initial = VecX::Zero(4);
+  using Hessian = BlockSparseMatX<double>;
+  auto factor = [&](Index index, const VecX& value, VecX& gradient, Hessian& hessian) {
+    if (hessian.block_sizes().empty()) {
+      SparseMat pattern(value.size(), value.size());
+      hessian = Hessian(std::move(pattern), {2}, {2});
+    }
+    const Index coordinate = index % target.size();
+    const double residual = value[coordinate] - target[coordinate];
+    gradient[coordinate] += residual;
+    hessian.toSparse().coeffRef(coordinate, coordinate) += 1.0;
+    return Cost(0.5 * residual * residual, 1);
+  };
+  auto cost = [&](const VecX& value, auto& gradient) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const Index coordinate = index % target.size();
+      const double residual = value[coordinate] - target[coordinate];
+      if constexpr (!traits::is_nullptr_v<decltype(gradient)>)
+        gradient[coordinate] += residual;
+      total += 0.5 * residual * residual;
+    }
+    return total;
+  };
+  REQUIRE(diff::CheckGradient(initial, cost, 1e-5, diff::Method::kCentral, false));
+
+  auto optimize = [&](std::uint16_t num_threads) {
+    VecX value = initial;
+    Options options(Options::Solver::LevenbergMarquardt);
+    options.num_threads = num_threads;
+    options.stop.max_iters = 20;
+    options.exp.measure_time = false;
+    options.exp.save_history = false;
+    options.log.enable = false;
+    const Summary summary = OptimizeFactors(value, kFactorCount, factor, options);
+    REQUIRE(summary.Succeeded());
+    REQUIRE(summary.Converged());
+    REQUIRE((value - target).norm() < 1e-6);
+    return std::pair{value, summary.final_cost.cost};
+  };
+
+  const auto [serial_value, serial_cost] = optimize(1);
+  const auto [parallel_value, parallel_cost] = optimize(4);
+  REQUIRE((parallel_value - serial_value).norm() < 1e-12);
+  REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
+}

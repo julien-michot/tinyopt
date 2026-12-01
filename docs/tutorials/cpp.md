@@ -150,7 +150,26 @@ const auto summary = OptimizeFactors(x, 64, factor, options);
 ```
 
 The callback returns each factor's `Cost` and adds that factor's contribution to its provided
-accumulators. Parallel reduction can change floating-point summation order, while `num_threads = 1`
+accumulators. Sparse and block-sparse Hessians use the same callback shape:
+
+```cpp
+using Hessian = BlockSparseMatrix<double, 2>;
+Vec4 block_x = Vec4::Zero();
+const Vec4 block_target(1.0, -2.0, 0.5, 3.0);
+auto block_factor = [&](Index i, const Vec4& value, VecX& gradient, Hessian& hessian) {
+  const Index block = i % 2;
+  const Vec2 residual = value.segment<2>(2 * block) - block_target.segment<2>(2 * block);
+  gradient.segment<2>(2 * block).noalias() += residual;
+  hessian.block<2, 2>(block, block).diagonal().array() += 1.0;
+  return Cost(0.5 * residual.squaredNorm(), 2);
+};
+const auto block_summary = OptimizeFactors(block_x, 64, block_factor, options);
+```
+
+In parallel, each worker's sparse Hessian has the full problem dimensions but stores only the
+entries or blocks touched by its factors; Tinyopt merges the partial matrices before solving.
+Overlapping entries or blocks may be duplicated across workers, so memory use can increase with
+thread count. Parallel reduction can change floating-point summation order, while `num_threads = 1`
 retains the serial result. If Tinyopt is built without OpenMP, or with
 `TINYOPT_ENFORCE_NO_DYNAMIC_ALLOCATIONS`, the factor loop runs serially.
 

@@ -104,6 +104,24 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
   REQUIRE(factors_summary.Converged());
   REQUIRE((factored_x - factored_target).norm() < 1e-6);
 
+  using BlockHessian = BlockSparseMatrix<double, 2>;
+  Vec4 block_factored_x = Vec4::Zero();
+  const Vec4 block_factored_target(1.0, -2.0, 0.5, 3.0);
+  auto block_factor = [&](Index index, const Vec4& value, VecX& gradient,
+                          BlockHessian& hessian) {
+    const Index block = index % 2;
+    const Vec2 residual =
+        value.template segment<2>(2 * block) - block_factored_target.template segment<2>(2 * block);
+    gradient.template segment<2>(2 * block).noalias() += residual;
+    hessian.template block<2, 2>(block, block).diagonal().array() += 1.0;
+    return Cost(0.5 * residual.squaredNorm(), 2);
+  };
+  const auto block_factors_summary =
+      OptimizeFactors(block_factored_x, kFactorCount, block_factor, factor_options);
+  REQUIRE(block_factors_summary.Succeeded());
+  REQUIRE(block_factors_summary.Converged());
+  REQUIRE((block_factored_x - block_factored_target).norm() < 1e-6);
+
   // Test the serial factor-accumulation API with a simple 2D least-squares problem.
   Vec2 serial_factored_x = Vec2::Zero();
   Options serial_factor_options;
