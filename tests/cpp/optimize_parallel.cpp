@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <utility>
 
 #include <tinyopt/optimize_parallel.h>
@@ -78,6 +79,85 @@ TEST_CASE("OptimizeParallel autodifferentiates vector residual factors") {
   REQUIRE(summary.Converged());
   REQUIRE((initial - target).norm() < 1e-6);
 }
+
+TEST_CASE("OptimizeParallel autodifferentiates mixed robust residual tuples") {
+  constexpr Index kFactorCount = 32;
+  Vector<double, 8> target;
+  target << 2.0, -0.8, 0.4, 1.0, -1.3, 1.1, -0.5, 0.9;
+  const Vector<double, 8> initial = Vector<double, 8>::Zero();
+  constexpr std::array<double, 7> deltas = {0.25, 0.35, 0.7, 0.25, 0.35, 0.5, 0.45};
+  auto factor = [&](Index index, const auto& value) {
+    auto block = [&](Index i) {
+      return (value.template segment<1>(i) - target.template segment<1>(i)).eval();
+    };
+    const double huber_delta = 0.25 + 0.02 * static_cast<double>(index % 4);
+    return Residuals(
+        losses::Huber(block(0), huber_delta), losses::Cauchy(block(1), deltas[1]),
+        losses::Tukey(block(2), deltas[2]), losses::Truncated(block(3), deltas[3]),
+        losses::Arctan(block(4), deltas[4]), losses::GemanMcClure(block(5), deltas[5]),
+        losses::BlakeZisserman(block(6), deltas[6]), (value - target).eval());
+  };
+  auto loss_terms = [&](const Vector<double, 8>& value, Index index) {
+    std::array<std::pair<double, double>, 7> terms;
+    const auto residual = value - target;
+    const double huber_delta = 0.25 + 0.02 * static_cast<double>(index % 4);
+    terms[0] = losses::Huber(residual[0] * residual[0], huber_delta * huber_delta, true);
+    terms[1] = losses::Cauchy(residual[1] * residual[1], deltas[1] * deltas[1], true);
+    terms[2] = losses::Tukey(residual[2] * residual[2], deltas[2] * deltas[2], true);
+    terms[3] = losses::Truncated(residual[3] * residual[3], deltas[3] * deltas[3], true);
+    terms[4] = losses::Arctan(residual[4] * residual[4], deltas[4] * deltas[4], true);
+    terms[5] = losses::GemanMcClure(residual[5] * residual[5], deltas[5] * deltas[5], true);
+    terms[6] =
+        losses::BlakeZisserman(residual[6] * residual[6], deltas[6] * deltas[6], true);
+    return terms;
+  };
+  auto objective = [&](const Vector<double, 8>& value, auto& gradient) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const auto residual = value - target;
+      const auto terms = loss_terms(value, index);
+      if constexpr (!traits::is_nullptr_v<decltype(gradient)>) {
+        for (Index i = 0; i < 7; ++i)
+          gradient[i] += terms[static_cast<std::size_t>(i)].second * residual[i];
+        gradient += residual;
+      }
+      for (const auto& term : terms) total += 0.5 * term.first;
+      total += 0.5 * residual.squaredNorm();
+    }
+    return total;
+  };
+  REQUIRE(diff::CheckGradient(initial, objective, 1e-5, diff::Method::kCentral, false));
+
+  auto expected_cost = [&](const Vector<double, 8>& value) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const auto residual = value - target;
+      for (const auto& term : loss_terms(value, index)) total += term.first;
+      total += residual.squaredNorm();
+    }
+    return total;
+  };
+  auto optimize = [&](std::uint16_t num_threads) {
+    Vector<double, 8> value = initial;
+    Options options(Options::Solver::LevenbergMarquardt);
+    options.num_threads = num_threads;
+    options.stop.max_iters = 100;
+    options.exp.measure_time = false;
+    options.exp.save_history = false;
+    options.log.enable = false;
+    const Summary summary = OptimizeParallel(value, kFactorCount, factor, options);
+    REQUIRE(summary.Succeeded());
+    REQUIRE(summary.Converged());
+    REQUIRE(summary.final_cost.cost == Catch::Approx(expected_cost(value)).margin(1e-8));
+    return std::pair{value, summary.final_cost.cost};
+  };
+
+  const auto [serial_value, serial_cost] = optimize(1);
+  const auto [parallel_value, parallel_cost] = optimize(4);
+  REQUIRE((parallel_value - serial_value).norm() < 1e-8);
+  REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-8));
+}
+
 #endif
 
 TEST_CASE("OptimizeParallel accumulates sparse Hessians across workers") {

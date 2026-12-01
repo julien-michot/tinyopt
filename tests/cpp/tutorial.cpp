@@ -106,9 +106,10 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
 
 #ifndef TINYOPT_DISABLE_AUTODIFF
   Vec2 autodiff_factored_x = Vec2::Zero();
-  auto residual_factor = [&](Index index, const auto &value) {
-    const Index coordinate = index % 2;
-    return value[coordinate] - factored_target[coordinate];
+  auto residual_factor = [&](Index, const auto &value) {
+    const auto measurement = (value - factored_target).eval();
+    const auto prior = (value - factored_target).eval();
+    return Residuals(losses::Huber(measurement, 10.0), losses::Cauchy(prior, 10.0));
   };
   const auto autodiff_factors_summary =
       OptimizeParallel(autodiff_factored_x, kFactorCount, residual_factor, factor_options);

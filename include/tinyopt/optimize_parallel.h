@@ -5,11 +5,13 @@
 
 #include <exception>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include <tinyopt/diff/auto_diff.h>
+#include <tinyopt/diff/optimize_autodiff.h>
 #include <tinyopt/optimize.h>
 #include <tinyopt/parallel.h>
 
@@ -30,31 +32,90 @@ struct IsAutoDiffFactor {
       std::is_invocable_v<const FactorFunction&, Index, const XJet&>;
 };
 
+template <typename Item>
+constexpr bool IsSupportedParallelAutoDiffBlock() {
+  using ItemType = std::decay_t<Item>;
+  if constexpr (traits::is_robust_residual_v<ItemType>) {
+    using RawType = typename ItemType::StorageT;
+    if constexpr (traits::is_jet_type_v<RawType>) {
+      return true;
+    } else if constexpr (traits::is_matrix_or_array_v<RawType>) {
+      return RawType::ColsAtCompileTime == 1 &&
+             traits::is_jet_type_v<typename RawType::Scalar>;
+    } else {
+      return false;
+    }
+  } else if constexpr (traits::is_jet_type_v<ItemType>) {
+    return true;
+  } else if constexpr (traits::is_matrix_or_array_v<ItemType>) {
+    return ItemType::ColsAtCompileTime == 1 &&
+           traits::is_jet_type_v<typename ItemType::Scalar>;
+  } else {
+    return false;
+  }
+}
+
+template <typename Residual>
+constexpr bool IsSupportedParallelAutoDiffResidual() {
+  using ResidualType = std::decay_t<Residual>;
+  if constexpr (traits::is_tuple_v<ResidualType>) {
+    return []<typename... Items>(std::tuple<Items...>*) {
+      return (IsSupportedParallelAutoDiffBlock<Items>() && ...);
+    }(static_cast<ResidualType*>(nullptr));
+  } else {
+    return IsSupportedParallelAutoDiffBlock<ResidualType>();
+  }
+}
+
 template <typename FactorFunction, typename X_t, typename Gradient, typename Hessian>
 Cost AccumulateAutoDiffFactor(Index index, const X_t& value, const FactorFunction& factor,
                               Gradient& gradient, Hessian& hessian) {
   using Scalar = typename traits::params_trait<X_t>::Scalar;
   constexpr Index Dims = traits::params_trait<X_t>::Dims;
   using Jet = diff::Jet<Scalar, Dims>;
+  using Ptrait = traits::params_trait<X_t>;
+  constexpr bool IsUserDefined =
+      !std::is_floating_point_v<X_t> && !traits::is_matrix_or_array_v<X_t>;
+  const Index dims = traits::DynDims(value);
   using XJet = typename autodiff_parameter_type<X_t, Jet>::type;
   using Residual = std::invoke_result_t<const FactorFunction&, Index, const XJet&>;
-  static_assert(!traits::is_tuple_v<Residual> && !traits::is_robust_residual_v<Residual>,
-                "Autodiff parallel factors must return one non-robust residual block");
+  static_assert(IsSupportedParallelAutoDiffResidual<Residual>(),
+                "Autodiff parallel factors require scalar or column-vector residual blocks");
 
-  auto [residual, jacobian] =
-      diff::Eval(value, [&](const auto& jet_value) { return factor(index, jet_value); });
-  using ResidualValue = std::decay_t<decltype(residual)>;
-  if constexpr (traits::is_scalar_v<ResidualValue>) {
-    gradient.noalias() += jacobian.transpose() * residual;
-    hessian.noalias() += jacobian.transpose() * jacobian;
-    return Cost(residual * residual, 1);
+  auto x_jet = Ptrait::template cast<Jet>(value);
+  if constexpr (IsUserDefined) {
+    using PtraitJet = traits::params_trait<std::decay_t<decltype(x_jet)>>;
+    auto dx_jet = Vector<Jet, Dims>::Zero(dims);
+    for (Index i = 0; i < dims; ++i) {
+      if constexpr (Dims == Dynamic) dx_jet[i].v = Vector<Scalar, Dynamic>::Zero(dims);
+      dx_jet[i].v[i] = Scalar(1);
+    }
+    PtraitJet::plus_eq(x_jet, dx_jet);
+  } else if constexpr (std::is_floating_point_v<X_t>) {
+    x_jet.a = value;
+    x_jet.v[0] = Scalar(1);
   } else {
-    static_assert(
-        traits::is_matrix_or_array_v<ResidualValue> && ResidualValue::ColsAtCompileTime == 1,
-        "Autodiff parallel factors must return a scalar or column-vector residual");
-    gradient.noalias() += jacobian.transpose() * residual;
-    hessian.noalias() += jacobian.transpose() * jacobian;
-    return Cost(residual.squaredNorm(), static_cast<int>(residual.size()));
+    for (int c = 0; c < value.cols(); ++c) {
+      for (int r = 0; r < value.rows(); ++r) {
+        const Index i = r + c * value.rows();
+        if constexpr (Dims == Dynamic) x_jet(r, c).v = Vector<Scalar, Dims>::Zero(dims);
+        x_jet(r, c).v[i] = Scalar(1);
+      }
+    }
+  }
+
+  const auto residuals = factor(index, x_jet);
+  if constexpr (traits::is_tuple_v<decltype(residuals)>) {
+    Cost total;
+    std::apply(
+        [&](auto&&... items) {
+          ((total += AccumulateAutoDiffResidualItem<true, X_t>(items, dims, gradient, hessian)),
+           ...);
+        },
+        residuals);
+    return total;
+  } else {
+    return AccumulateAutoDiffResidualItem<true, X_t>(residuals, dims, gradient, hessian);
   }
 }
 

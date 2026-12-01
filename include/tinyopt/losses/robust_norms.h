@@ -19,10 +19,15 @@ namespace tinyopt::losses {
 struct HuberTag {};
 struct CauchyTag {};
 struct TukeyTag {};
+struct TruncatedTag {};
+struct ArctanTag {};
+struct GemanMcClureTag {};
+struct BlakeZissermanTag {};
 
 template <typename ResidualT, typename LossTag>
 struct RobustResidual {
   using StorageT = std::decay_t<ResidualT>;
+  using LossTagType = LossTag;
 
   explicit RobustResidual(const ResidualT &residual, double delta)
       : residual(StorageT(residual)), delta(delta), delta2(delta * delta) {}
@@ -90,6 +95,46 @@ auto Tukey(const T &residual, double delta)
   return RobustResidual<std::decay_t<T>, TukeyTag>(residual, delta);
 }
 
+template <typename T>
+auto Truncated(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, TruncatedTag>> {
+  return RobustResidual<std::decay_t<T>, TruncatedTag>(residual, delta);
+}
+
+template <typename T>
+auto Arctan(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, ArctanTag>> {
+  return RobustResidual<std::decay_t<T>, ArctanTag>(residual, delta);
+}
+
+template <typename T>
+auto GemanMcClure(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, GemanMcClureTag>> {
+  return RobustResidual<std::decay_t<T>, GemanMcClureTag>(residual, delta);
+}
+
+template <typename T>
+auto BlakeZisserman(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, BlakeZissermanTag>> {
+  return RobustResidual<std::decay_t<T>, BlakeZissermanTag>(residual, delta);
+}
+
 /**
  * @name M-Estimators / Robust Losses
  *
@@ -108,7 +153,9 @@ auto Tukey(const T &residual, double delta)
 
 /// @brief Hard Truncation: Clip the given loss `n` to a max of `th`,
 /// also return the scale {0 1} or scaled jacobian if given as input `Jx_or_bool`
-template <typename T, typename ExportJ = std::nullptr_t>
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
 auto Truncated(const T &n2, typename traits::params_trait<T>::Scalar th2,
                const ExportJ &Jx_or_bool = nullptr) {
   if constexpr (traits::is_pair_v<T>) {  // pair (loss, jacobian)
@@ -246,7 +293,9 @@ auto TukeyLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
 /// @brief Arctan: Return a scaled loss
 /// @f$ n'² = th * \atan(n² / th) @f$,
 /// also return the scale or scaled jacobian if given as input `Jx_or_bool`
-template <typename T, typename ExportJ = std::nullptr_t>
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
 auto Arctan(const T &n2, typename traits::params_trait<T>::Scalar th2,
             const ExportJ &Jx_or_bool = nullptr) {
   if constexpr (traits::is_pair_v<T>) {  // pair (loss, jacobian)
@@ -324,7 +373,9 @@ auto CauchyLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
 /// @brief GemanMcClure: Return a scaled loss
 /// @f$ n'² = n² / (||x||² + th²) @f$,
 /// also return the scale or scaled jacobian if given as input `Jx_or_bool`
-template <typename T, typename ExportJ = std::nullptr_t>
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
 auto GemanMcClure(const T &n2, typename traits::params_trait<T>::Scalar th2,
                   const ExportJ &Jx_or_bool = nullptr) {
   if constexpr (traits::is_pair_v<T>) {  // pair (loss, jacobian)
@@ -361,7 +412,9 @@ auto GemanMcClureLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
 /// @brief BlakeZisserman: Return a scaled loss `n'` such that
 /// @f$ n'² = -\log(\exp(-n²) + \exp(-th²))  @f$,
 /// also return the scale or scaled jacobian if given as input `Jx_or_bool`
-template <typename T, typename ExportJ = std::nullptr_t>
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
 auto BlakeZisserman(const T &n2, typename traits::params_trait<T>::Scalar th2,
                     const ExportJ &Jx_or_bool = nullptr) {
   if constexpr (traits::is_pair_v<T>) {  // pair (loss, jacobian)
@@ -393,6 +446,31 @@ auto BlakeZissermanLoss(const T &x, typename traits::params_trait<T>::Scalar th2
                         const ExportJ &Jx_or_bool = nullptr) {
   return BlakeZisserman(SquaredL2(x, Jx_or_bool), th2);
 }
+
+namespace detail {
+
+template <typename LossTag, typename Scalar>
+auto RobustLossAndWeight(Scalar squared_norm, Scalar delta2) {
+  if constexpr (std::is_same_v<LossTag, HuberTag>) {
+    return Huber(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, CauchyTag>) {
+    return Cauchy(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, TukeyTag>) {
+    return Tukey(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, TruncatedTag>) {
+    return Truncated(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, ArctanTag>) {
+    return Arctan(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, GemanMcClureTag>) {
+    return GemanMcClure(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, BlakeZissermanTag>) {
+    return BlakeZisserman(squared_norm, delta2, true);
+  } else {
+    static_assert(std::is_same_v<LossTag, void>, "Unsupported robust residual loss");
+  }
+}
+
+}  // namespace detail
 
 /** @} */
 
