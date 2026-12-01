@@ -166,6 +166,23 @@ auto block_factor = [&](Index i, const Vec4& value, VecX& gradient, Hessian& hes
 const auto block_summary = OptimizeParallel(block_x, 64, block_factor, options);
 ```
 
+For automatic differentiation, a factor can instead return one Jet-compatible scalar or
+column-vector residual block. Use a generic parameter type so the callback can be evaluated with
+Jets:
+
+```cpp
+auto residual_factor = [&](Index i, const auto& value) {
+  const Index coordinate = i % 2;
+  return value[coordinate] - target[coordinate];
+};
+const auto autodiff_summary = OptimizeParallel(x, 64, residual_factor, options);
+```
+
+Tinyopt differentiates each factor and accumulates its cost, gradient, and Gauss–Newton Hessian.
+This form supports one non-robust residual block per factor; use the explicit-accumulator form
+above for robust residuals, multiple residual blocks, or custom Hessians. Optimizer autodiff must
+be enabled.
+
 In parallel, each worker's sparse Hessian has the full problem dimensions but stores only the
 entries or blocks touched by its factors; Tinyopt merges the partial matrices before solving.
 Overlapping entries or blocks may be duplicated across workers, so memory use can increase with

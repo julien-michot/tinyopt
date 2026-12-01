@@ -11,6 +11,75 @@
 
 using namespace tinyopt;
 
+#ifndef TINYOPT_DISABLE_AUTODIFF
+TEST_CASE("OptimizeParallel autodifferentiates scalar residual factors") {
+  constexpr Index kFactorCount = 128;
+  const Vec2 target(1.0, -2.0);
+  Vec2 initial = Vec2::Zero();
+  auto factor = [&](Index index, const auto& value) {
+    const Index coordinate = index % 2;
+    return value[coordinate] - target[coordinate];
+  };
+  auto cost = [&](const Vec2& value, auto& gradient) {
+    double total = 0.0;
+    for (Index index = 0; index < kFactorCount; ++index) {
+      const Index coordinate = index % 2;
+      const double residual = value[coordinate] - target[coordinate];
+      if constexpr (!traits::is_nullptr_v<decltype(gradient)>)
+        gradient[coordinate] += residual;
+      total += 0.5 * residual * residual;
+    }
+    return total;
+  };
+  REQUIRE(diff::CheckGradient(initial, cost, 1e-5, diff::Method::kCentral, false));
+
+  auto optimize = [&](std::uint16_t num_threads) {
+    Vec2 value = initial;
+    Options options(Options::Solver::LevenbergMarquardt);
+    options.num_threads = num_threads;
+    options.stop.max_iters = 20;
+    options.exp.measure_time = false;
+    options.exp.save_history = false;
+    options.log.enable = false;
+    const Summary summary = OptimizeParallel(value, kFactorCount, factor, options);
+    REQUIRE(summary.Succeeded());
+    REQUIRE(summary.Converged());
+    REQUIRE((value - target).norm() < 1e-6);
+    return std::pair{value, summary.final_cost.cost};
+  };
+
+  const auto [serial_value, serial_cost] = optimize(1);
+  const auto [parallel_value, parallel_cost] = optimize(4);
+  REQUIRE((parallel_value - serial_value).norm() < 1e-12);
+  REQUIRE(parallel_cost == Catch::Approx(serial_cost).margin(1e-12));
+}
+
+TEST_CASE("OptimizeParallel autodifferentiates vector residual factors") {
+  constexpr Index kFactorCount = 64;
+  const Vec2 target(1.0, -2.0);
+  Vec2 initial = Vec2::Zero();
+  auto factor = [&](Index, const auto& value) { return (value - target).eval(); };
+  auto cost = [&](const Vec2& value, auto& gradient) {
+    const Vec2 residual = value - target;
+    if constexpr (!traits::is_nullptr_v<decltype(gradient)>)
+      gradient.noalias() += kFactorCount * residual;
+    return 0.5 * kFactorCount * residual.squaredNorm();
+  };
+  REQUIRE(diff::CheckGradient(initial, cost, 1e-5, diff::Method::kCentral, false));
+
+  Options options(Options::Solver::LevenbergMarquardt);
+  options.num_threads = 4;
+  options.stop.max_iters = 20;
+  options.exp.measure_time = false;
+  options.exp.save_history = false;
+  options.log.enable = false;
+  const Summary summary = OptimizeParallel(initial, kFactorCount, factor, options);
+  REQUIRE(summary.Succeeded());
+  REQUIRE(summary.Converged());
+  REQUIRE((initial - target).norm() < 1e-6);
+}
+#endif
+
 TEST_CASE("OptimizeParallel accumulates sparse Hessians across workers") {
   constexpr Index kFactorCount = 128;
   VecX target(4);
