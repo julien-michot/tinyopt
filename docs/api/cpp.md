@@ -135,6 +135,21 @@ floating-point summation order; using one thread retains the serial accumulation
 optimizations configured with `TINYOPT_ENFORCE_NO_DYNAMIC_ALLOCATIONS` stay serial. Without OpenMP,
 all calls use the serial implementation.
 
+For automatic differentiation, a factor may instead return one scalar or column-vector residual
+block from a Jet-compatible callback:
+
+```cpp
+auto factor = [&](Index i, const auto& value) {
+  return value[i % 2] - target[i % 2];
+};
+const auto summary = OptimizeParallel(x, factors.size(), factor, options);
+```
+
+Tinyopt differentiates each factor and accumulates its Gauss–Newton contribution. This overload
+supports one non-robust residual block per factor; use the explicit-accumulator form for robust
+residuals, multiple residual blocks, or custom Hessians. It requires optimizer autodiff to be
+enabled.
+
 ### Experimental SYCL factor accumulation
 
 The optional `<tinyopt/optimize_parallel_sycl.h>` header defines a distinct overload that accepts a

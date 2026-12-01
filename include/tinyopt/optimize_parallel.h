@@ -9,12 +9,54 @@
 #include <utility>
 #include <vector>
 
+#include <tinyopt/diff/auto_diff.h>
 #include <tinyopt/optimize.h>
 #include <tinyopt/parallel.h>
 
 namespace tinyopt {
 
 namespace detail {
+
+template <typename X_t, typename FactorFunction>
+struct IsAutoDiffFactor {
+  using Scalar = typename traits::params_trait<X_t>::Scalar;
+  static constexpr Index Dims = traits::params_trait<X_t>::Dims;
+  using Hessian = typename CallableHessianType<FactorFunction, X_t, Vector<Scalar, Dynamic>>::Type;
+  using Jet = diff::Jet<Scalar, Dims>;
+  using XJet = typename autodiff_parameter_type<X_t, Jet>::type;
+  static constexpr bool value =
+      std::is_void_v<Hessian> &&
+      !std::is_same_v<XJet, no_autodiff_parameter> &&
+      std::is_invocable_v<const FactorFunction&, Index, const XJet&>;
+};
+
+template <typename FactorFunction, typename X_t, typename Gradient, typename Hessian>
+Cost AccumulateAutoDiffFactor(Index index, const X_t& value, const FactorFunction& factor,
+                              Gradient& gradient, Hessian& hessian) {
+  using Scalar = typename traits::params_trait<X_t>::Scalar;
+  constexpr Index Dims = traits::params_trait<X_t>::Dims;
+  using Jet = diff::Jet<Scalar, Dims>;
+  using XJet = typename autodiff_parameter_type<X_t, Jet>::type;
+  using Residual = std::invoke_result_t<const FactorFunction&, Index, const XJet&>;
+  static_assert(!traits::is_tuple_v<Residual> && !traits::is_robust_residual_v<Residual>,
+                "Autodiff parallel factors must return one non-robust residual block");
+
+  auto [residual, jacobian] =
+      diff::Eval(value, [&](const auto& jet_value) { return factor(index, jet_value); });
+  using ResidualValue = std::decay_t<decltype(residual)>;
+  if constexpr (traits::is_scalar_v<ResidualValue>) {
+    gradient.noalias() += jacobian.transpose() * residual;
+    hessian.noalias() += jacobian.transpose() * jacobian;
+    return Cost(residual * residual, 1);
+  } else {
+    static_assert(
+        traits::is_matrix_or_array_v<ResidualValue> && ResidualValue::ColsAtCompileTime == 1,
+        "Autodiff parallel factors must return a scalar or column-vector residual");
+    gradient.noalias() += jacobian.transpose() * residual;
+    hessian.noalias() += jacobian.transpose() * jacobian;
+    return Cost(residual.squaredNorm(), static_cast<int>(residual.size()));
+  }
+}
 
 template <typename Hessian, size_t PairIndex>
 void AddBlockSparsePair(Hessian& target, const Hessian& source) {
@@ -73,6 +115,10 @@ template <typename X_t, typename FactorFunction>
 inline Summary OptimizeParallel(X_t& x, Index num_factors, const FactorFunction& factor,
                                const Options& options = {}) {
   if (num_factors <= 0) throw std::invalid_argument("num_factors must be positive");
+#if defined(TINYOPT_DISABLE_AUTODIFF)
+  static_assert(!detail::IsAutoDiffFactor<X_t, FactorFunction>::value,
+                "Autodiff OptimizeParallel factors require autodiff to be enabled");
+#endif
 
   using Scalar = typename traits::params_trait<X_t>::Scalar;
   constexpr Index Dims = traits::params_trait<X_t>::Dims;
@@ -113,7 +159,13 @@ inline Summary OptimizeParallel(X_t& x, Index num_factors, const FactorFunction&
     Cost operator()(const X_t& value, Gradient& gradient, Hessian& hessian) const {
       if (worker_count_ <= 1) {
         Cost total;
-        for (Index i = 0; i < factor_count_; ++i) total += factor_(i, value, gradient, hessian);
+        for (Index i = 0; i < factor_count_; ++i) {
+          if constexpr (detail::IsAutoDiffFactor<X_t, FactorFunction>::value) {
+            total += detail::AccumulateAutoDiffFactor(i, value, factor_, gradient, hessian);
+          } else {
+            total += factor_(i, value, gradient, hessian);
+          }
+        }
         return total;
       }
 
@@ -140,8 +192,14 @@ inline Summary OptimizeParallel(X_t& x, Index num_factors, const FactorFunction&
                               const auto thread = static_cast<std::size_t>(thread_id);
                               if (errors_[thread] != nullptr) return;
                               try {
-                                costs_[thread] += factor_(static_cast<Index>(i), value,
-                                                          gradients_[thread], hessians_[thread]);
+                                if constexpr (detail::IsAutoDiffFactor<X_t, FactorFunction>::value) {
+                                  costs_[thread] += detail::AccumulateAutoDiffFactor(
+                                      static_cast<Index>(i), value, factor_, gradients_[thread],
+                                      hessians_[thread]);
+                                } else {
+                                  costs_[thread] += factor_(static_cast<Index>(i), value,
+                                                            gradients_[thread], hessians_[thread]);
+                                }
                               } catch (...) {
                                 errors_[thread] = std::current_exception();
                               }

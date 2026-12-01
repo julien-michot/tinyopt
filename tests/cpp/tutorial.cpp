@@ -104,6 +104,19 @@ TEST_CASE("tinyopt_tutorial_compile_examples") {
   REQUIRE(factors_summary.Converged());
   REQUIRE((factored_x - factored_target).norm() < 1e-6);
 
+#ifndef TINYOPT_DISABLE_AUTODIFF
+  Vec2 autodiff_factored_x = Vec2::Zero();
+  auto residual_factor = [&](Index index, const auto &value) {
+    const Index coordinate = index % 2;
+    return value[coordinate] - factored_target[coordinate];
+  };
+  const auto autodiff_factors_summary =
+      OptimizeParallel(autodiff_factored_x, kFactorCount, residual_factor, factor_options);
+  REQUIRE(autodiff_factors_summary.Succeeded());
+  REQUIRE(autodiff_factors_summary.Converged());
+  REQUIRE((autodiff_factored_x - factored_target).norm() < 1e-6);
+#endif
+
   using BlockHessian = BlockSparseMatrix<double, 2>;
   Vec4 block_factored_x = Vec4::Zero();
   const Vec4 block_factored_target(1.0, -2.0, 0.5, 3.0);
