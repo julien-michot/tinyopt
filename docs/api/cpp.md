@@ -151,8 +151,9 @@ const auto summary = OptimizeParallel(x, factors.size(), factor, options);
 
 Tinyopt differentiates each factor and accumulates each block's Gauss–Newton contribution. This
 overload supports scalar or vector blocks and requires optimizer autodiff to be enabled. Use the
-explicit-accumulator form for custom Hessians. The residual-wrapper API currently provides Huber,
-Cauchy, Tukey, Truncated, Arctan, GemanMcClure, and BlakeZisserman wrappers.
+explicit-accumulator form for custom Hessians. The residual-wrapper API provides Huber, Cauchy,
+Tukey, Truncated, Arctan, GemanMcClure, BlakeZisserman, Welsch, Pseudo-Huber, Fair,
+Huberized L1-L2 / Truncated Huber, Hampel, log-cosh, and Barron (CVPR19) wrappers.
 
 ### Experimental SYCL factor accumulation
 
@@ -1000,8 +1001,9 @@ auto loss = [&]<typename T>(const Eigen::Vector<T, 2> &x) {
 };
 ```
 
-We support many different robust norms (Tuckey, Huber, TruncatedL2, Cauchy, Arctan, GemanMcClure, BlakeZisserman),
-have a look at `<tinyopt/losses/robust_norms.h>`.
+We support many different robust norms: Tukey, Huber, TruncatedL2, Cauchy, Arctan,
+GemanMcClure, BlakeZisserman, Welsch, Pseudo-Huber, Fair, Huberized L1-L2, Hampel,
+log-cosh, and Barron (CVPR19). Have a look at `<tinyopt/losses/robust_norms.h>`.
 
 ## Tips & Tricks
 

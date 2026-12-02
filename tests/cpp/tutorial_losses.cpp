@@ -14,7 +14,14 @@ TEST_CASE("tinyopt_tutorial_losses") {
   Vec2 robust_x = Vec2::Zero();
   auto robust_summary = tinyopt::Optimize(robust_x, [&](const auto &value) {
     const auto residual = (value - Vec2(1.0, 1.0)).eval();
-    return losses::Huber(residual.squaredNorm(), 0.7);
+    return tinyopt::Residuals(losses::Huber(residual, 0.7),
+                              losses::Welsch(residual, 0.7),
+                              losses::PseudoHuber(residual, 0.7),
+                              losses::Fair(residual, 0.7),
+                              losses::HuberizedL1L2(residual, 0.4, 0.8),
+                              losses::Hampel(residual, 0.7),
+                              losses::LogCosh(residual, 0.7),
+                              losses::Barron(residual, 1.0, 0.7));
   });
   REQUIRE(robust_summary.Succeeded());
 

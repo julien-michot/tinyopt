@@ -60,11 +60,48 @@ LOSS_WRAPPER(ArctanWrapper, Arctan, th *std::atan2(n2, th));
 LOSS_WRAPPER(CauchyWrapper, Cauchy, th2 *std::log(1.0 + n2 / th2));
 LOSS_WRAPPER(GemanMcClureWrapper, GemanMcClure, n2 / (n2 + th2));
 LOSS_WRAPPER(BlakeZissermanWrapper, BlakeZisserman, -log(exp(-n2) + exp(-th2)));
+LOSS_WRAPPER(WelschWrapper, Welsch, th2 *(1.0 - std::exp(-n2 / th2)));
+LOSS_WRAPPER(PseudoHuberWrapper, PseudoHuber,
+             th2 *(std::sqrt(1.0 + n2 / th2) - 1.0));
+LOSS_WRAPPER(FairWrapper, Fair,
+             2.0 * th * n - 2.0 * th2 * std::log1p(n / th));
+LOSS_WRAPPER(LogCoshWrapper, LogCosh, th2 *std::log(std::cosh(n / th)));
+
+struct HuberizedL1L2Wrapper {
+  explicit HuberizedL1L2Wrapper(double threshold) : c1(threshold), c2(2.0 * threshold) {}
+
+  auto operator()(double n2, bool export_jac) const {
+    return HuberizedL1L2(n2, c1 * c1, c2 * c2, export_jac);
+  }
+  template <typename T>
+  auto operator()(const T &x) const {
+    if constexpr (traits::is_matrix_or_array_v<T>)
+      return HuberizedL1L2(SquaredL2(x), c1 * c1, c2 * c2);
+    else
+      return HuberizedL1L2(x, c1 * c1, c2 * c2);
+  }
+  template <typename T>
+  auto operator()(const T &x, bool export_jac) const {
+    if constexpr (traits::is_matrix_or_array_v<T>)
+      return HuberizedL1L2(SquaredL2(x, export_jac), c1 * c1, c2 * c2);
+    else
+      return HuberizedL1L2(x, c1 * c1, c2 * c2);
+  }
+  double expected(double n2) const {
+    const double n = std::sqrt(n2);
+    if (n <= c1) return n2;
+    if (n <= c2) return 2.0 * c1 * n - c1 * c1;
+    return 2.0 * c1 * c2 - c1 * c1;
+  }
+  double c1;
+  double c2;
+};
 
 // Oh, is that all? then let's test them
 
 TEMPLATE_TEST_CASE("tinyopt_loss_robust", "[loss]", TruncatedWrapper, HuberWrapper, TukeyWrapper,
-                   ArctanWrapper, CauchyWrapper, GemanMcClureWrapper, BlakeZissermanWrapper) {
+                   ArctanWrapper, CauchyWrapper, GemanMcClureWrapper, BlakeZissermanWrapper,
+                   WelschWrapper, PseudoHuberWrapper, FairWrapper, LogCoshWrapper) {
   const double th = 1.3;
   TestType loss(th);
   SECTION("Scalar") {
@@ -114,6 +151,68 @@ TEMPLATE_TEST_CASE("tinyopt_loss_robust", "[loss]", TruncatedWrapper, HuberWrapp
     const auto Jad = diff::CalculateJac(x, [&](const auto &x) { return loss(x); });
     TINYOPT_LOG("J:{}, Jad:{}", J, Jad);
     REQUIRE((J - Jad).cwiseAbs().maxCoeff() == Approx(0.0).margin(1e-5));
+  }
+}
+
+TEST_CASE("tinyopt_truncated_huber_loss", "[loss][robust]") {
+  HuberizedL1L2Wrapper loss(1.3);
+  for (const double n2 : {0.5, 2.0, 10.0, 30.0}) {
+    const auto [l, weight] = loss(n2, true);
+    REQUIRE(l == Approx(loss.expected(n2)).margin(1e-5));
+    const auto derivative = diff::CalculateJac(n2, [&](const auto &value) { return loss(value); });
+    REQUIRE(weight == Approx(derivative[0]).margin(1e-5));
+    REQUIRE(TruncatedHuber(n2, loss.c1 * loss.c1, loss.c2 * loss.c2) ==
+            Approx(l).margin(1e-10));
+  }
+  REQUIRE(HuberizedL1L2(loss.c1 * loss.c1, loss.c1 * loss.c1, loss.c2 * loss.c2) ==
+          Approx(loss.c1 * loss.c1).margin(1e-10));
+  REQUIRE(HuberizedL1L2(loss.c2 * loss.c2, loss.c1 * loss.c1, loss.c2 * loss.c2) ==
+          Approx(2.0 * loss.c1 * loss.c2 - loss.c1 * loss.c1).margin(1e-10));
+
+  const Vec2 residual(0.7, 2.9);
+  const auto [loss_value, jacobian] =
+      HuberizedL1L2(SquaredL2(residual, true), loss.c1 * loss.c1, loss.c2 * loss.c2);
+  const auto numeric_jacobian = diff::CalculateJac(
+      residual, [&](const auto &value) { return loss(value); });
+  REQUIRE((jacobian - numeric_jacobian).cwiseAbs().maxCoeff() == Approx(0.0).margin(1e-5));
+  REQUIRE(loss_value == Approx(loss.expected(residual.squaredNorm())).margin(1e-5));
+}
+
+TEST_CASE("tinyopt_hampel_loss", "[loss][robust]") {
+  const double th2 = 1.69;
+  const double th = std::sqrt(th2);
+  const auto expected = [&](double n2) {
+    const double n = std::sqrt(n2);
+    const double a = th;
+    const double b = 2.0 * th;
+    const double c = 3.0 * th;
+    if (n <= a) return n2;
+    if (n <= b) return a * n;
+    if (n <= c)
+      return a * b + a * (c * (n - b) - (n * n - b * b) / 2.0) / (c - b);
+    return a * b + a * (c - b) / 2.0;
+  };
+
+  for (const double n2 : {0.5, 2.0, 5.0, 20.0}) {
+    const auto [l, J] = Hampel(n2, th2, true);
+    REQUIRE(l == Approx(expected(n2)).margin(1e-5));
+    const auto Jad = diff::CalculateJac(n2, [&](const auto &n) { return Hampel(n, th2); });
+    REQUIRE(std::abs(J - Jad[0]) == Approx(0.0).margin(1e-5));
+  }
+}
+
+TEST_CASE("tinyopt_barron_loss", "[loss][robust]") {
+  const double th2 = 1.69;
+  for (const double alpha : {-2.0, 0.0, 1.0, 2.0}) {
+    for (const double n2 : {0.5, 2.0, 5.0, 20.0}) {
+      const auto [l, J] = Barron(n2, th2, alpha, true);
+      const auto Jad = diff::CalculateJac(n2, [&](const auto &n) {
+        return Barron(n, th2, alpha);
+      });
+      REQUIRE(std::isfinite(l));
+      REQUIRE(std::isfinite(J));
+      REQUIRE(std::abs(J - Jad[0]) == Approx(0.0).margin(1e-5));
+    }
   }
 }
 
@@ -252,6 +351,33 @@ TEST_CASE("tinyopt_robust_residual_tuple_uses_each_loss") {
   double expected_cost = residual.squaredNorm();
   for (const auto cost : costs) expected_cost += cost;
   REQUIRE(summary.final_cost.cost == Approx(expected_cost).margin(1e-8));
+}
+
+TEST_CASE("tinyopt_all_new_robust_residual_wrappers", "[robust][api]") {
+  Vec3 initial = Vec3::Zero();
+  const Vec3 target(1.0, -2.0, 0.5);
+  Options options;
+  options.stop.max_iters = 100;
+  options.log.enable = false;
+
+  const auto summary = Optimize(
+      initial,
+      [&](const auto &value) {
+        const auto residual = value - target;
+        return Residuals(losses::Welsch(residual, 1.0),
+                         losses::PseudoHuber(residual, 1.0),
+                         losses::Fair(residual, 1.0),
+                         losses::HuberizedL1L2(residual, 0.5, 1.5),
+                         losses::TruncatedHuber(residual, 0.5, 1.5),
+                         losses::Hampel(residual, 1.0),
+                         losses::LogCosh(residual, 1.0),
+                         losses::Barron(residual, 1.0, 1.0));
+      },
+      options);
+
+  REQUIRE(summary.Succeeded());
+  REQUIRE(summary.Converged());
+  REQUIRE((initial - target).norm() == Approx(0.0).margin(1e-4));
 }
 
 TEST_CASE("tinyopt_robust_sparse_matrix", "[robust][sparse]") {

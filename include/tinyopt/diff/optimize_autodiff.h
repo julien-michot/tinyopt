@@ -76,7 +76,8 @@ Cost AccumulateAutoDiffResidualItem(const Item& item, Index dims, Gradient& grad
 
     const Scalar squared_norm = res_f.squaredNorm();
     const auto [robust_cost, weight] = losses::detail::RobustLossAndWeight<
-        typename ItemType::LossTagType>(squared_norm, static_cast<Scalar>(item.delta2));
+        typename ItemType::LossTagType>(squared_norm, static_cast<Scalar>(item.delta2),
+                                        item.alpha, static_cast<Scalar>(item.upper_delta2));
     if constexpr (HasGrad) grad.noalias() += weight * (J.transpose() * res_f);
     if constexpr (HasH) {
       if constexpr (traits::is_sparse_matrix_v<H_t>) {

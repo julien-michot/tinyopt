@@ -23,6 +23,13 @@ struct TruncatedTag {};
 struct ArctanTag {};
 struct GemanMcClureTag {};
 struct BlakeZissermanTag {};
+struct WelschTag {};
+struct PseudoHuberTag {};
+struct FairTag {};
+struct HuberizedL1L2Tag {};
+struct HampelTag {};
+struct LogCoshTag {};
+struct BarronTag {};
 
 template <typename ResidualT, typename LossTag>
 struct RobustResidual {
@@ -31,10 +38,19 @@ struct RobustResidual {
 
   explicit RobustResidual(const ResidualT &residual, double delta)
       : residual(StorageT(residual)), delta(delta), delta2(delta * delta) {}
+  explicit RobustResidual(const ResidualT &residual, double alpha, double delta)
+      : residual(StorageT(residual)), alpha(alpha), delta(delta), delta2(delta * delta) {}
+  explicit RobustResidual(const ResidualT &residual, double c1, double c2, LossTag)
+      : residual(StorageT(residual)),
+        delta(c1),
+        delta2(c1 * c1),
+        upper_delta2(c2 * c2) {}
 
   StorageT residual;
+  double alpha = 0.0;
   double delta = 0.0;
   double delta2 = 0.0;
+  double upper_delta2 = 0.0;
 };
 
 template <typename T>
@@ -133,6 +149,87 @@ auto BlakeZisserman(const T &residual, double delta)
                              traits::is_robust_residual_v<std::decay_t<T>>),
                         RobustResidual<std::decay_t<T>, BlakeZissermanTag>> {
   return RobustResidual<std::decay_t<T>, BlakeZissermanTag>(residual, delta);
+}
+
+template <typename T>
+auto Welsch(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, WelschTag>> {
+  return RobustResidual<std::decay_t<T>, WelschTag>(residual, delta);
+}
+
+template <typename T>
+auto PseudoHuber(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, PseudoHuberTag>> {
+  return RobustResidual<std::decay_t<T>, PseudoHuberTag>(residual, delta);
+}
+
+template <typename T>
+auto Fair(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, FairTag>> {
+  return RobustResidual<std::decay_t<T>, FairTag>(residual, delta);
+}
+
+template <typename T>
+auto HuberizedL1L2(const T &residual, double c1, double c2)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, HuberizedL1L2Tag>> {
+  return RobustResidual<std::decay_t<T>, HuberizedL1L2Tag>(
+      residual, c1, c2, HuberizedL1L2Tag{});
+}
+
+template <typename T>
+auto TruncatedHuber(const T &residual, double c1, double c2)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, HuberizedL1L2Tag>> {
+  return HuberizedL1L2(residual, c1, c2);
+}
+
+template <typename T>
+auto Hampel(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, HampelTag>> {
+  return RobustResidual<std::decay_t<T>, HampelTag>(residual, delta);
+}
+
+template <typename T>
+auto LogCosh(const T &residual, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, LogCoshTag>> {
+  return RobustResidual<std::decay_t<T>, LogCoshTag>(residual, delta);
+}
+
+template <typename T>
+auto Barron(const T &residual, double alpha, double delta)
+    -> std::enable_if_t<!std::is_arithmetic_v<std::decay_t<T>> && !traits::is_pair_v<T> &&
+                            !traits::is_jet_type_v<std::decay_t<T>> &&
+                            (traits::is_matrix_or_array_v<std::decay_t<T>> ||
+                             traits::is_robust_residual_v<std::decay_t<T>>),
+                        RobustResidual<std::decay_t<T>, BarronTag>> {
+  return RobustResidual<std::decay_t<T>, BarronTag>(residual, alpha, delta);
 }
 
 /**
@@ -447,10 +544,300 @@ auto BlakeZissermanLoss(const T &x, typename traits::params_trait<T>::Scalar th2
   return BlakeZisserman(SquaredL2(x, Jx_or_bool), th2);
 }
 
+///////////////////// Welsch ////////////////////////
+
+/// @brief Welsch: @f$ \rho(n^2)=\delta^2(1-\exp(-n^2/\delta^2)) @f$,
+/// with Jacobian scale @f$ s(n^2)=\exp(-n^2/\delta^2) @f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto Welsch(const T &n2, typename traits::params_trait<T>::Scalar th2,
+            const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return Welsch(n2.first, th2, n2.second);
+  } else {
+    const auto l = T(th2) * (T(1) - exp(-n2 / T(th2)));
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else {
+      const auto J_scale = exp(-n2 / T(th2));
+      if constexpr (traits::is_bool_v<ExportJ>)
+        return std::make_pair(l, J_scale);
+      else
+        return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto WelschLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
+                const ExportJ &Jx_or_bool = nullptr) {
+  return Welsch(SquaredL2(x, Jx_or_bool), th2);
+}
+
+///////////////////// Pseudo-Huber ////////////////////////
+
+/// @brief Pseudo-Huber: @f$ \rho(n^2)=\delta^2(\sqrt{1+n^2/\delta^2}-1) @f$,
+/// with Jacobian scale @f$ s(n^2)=1/(2\sqrt{1+n^2/\delta^2}) @f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto PseudoHuber(const T &n2, typename traits::params_trait<T>::Scalar th2,
+                 const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return PseudoHuber(n2.first, th2, n2.second);
+  } else {
+    const auto ratio = T(1) + n2 / T(th2);
+    const auto l = T(th2) * (sqrt(ratio) - T(1));
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else {
+      const auto J_scale = T(1) / (T(2) * sqrt(ratio));
+      if constexpr (traits::is_bool_v<ExportJ>)
+        return std::make_pair(l, J_scale);
+      else
+        return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto PseudoHuberLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
+                     const ExportJ &Jx_or_bool = nullptr) {
+  return PseudoHuber(SquaredL2(x, Jx_or_bool), th2);
+}
+
+///////////////////// Fair ////////////////////////
+
+/// @brief Fair: @f$ \rho(n^2)=2\delta n-2\delta^2\log(1+n/\delta) @f$, where
+/// @f$ n=\sqrt(n^2) @f$, with Jacobian scale @f$ s(n^2)=\delta/(\delta+n) @f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto Fair(const T &n2, typename traits::params_trait<T>::Scalar th2,
+          const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return Fair(n2.first, th2, n2.second);
+  } else {
+    const T th = T(sqrt(th2));
+    const T n = T(sqrt(std::max(n2, T(0))));
+    const auto l = T(2) * th * n - T(2) * th2 * log(T(1) + n / th);
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else {
+      const auto J_scale = th / (th + n);
+      if constexpr (traits::is_bool_v<ExportJ>)
+        return std::make_pair(l, J_scale);
+      else
+        return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto FairLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
+              const ExportJ &Jx_or_bool = nullptr) {
+  return Fair(SquaredL2(x, Jx_or_bool), th2);
+}
+
+///////////////////// Huberized L1-L2 ////////////////////////
+
+/// @brief Truncated Huber (Huberized L1-L2): quadratic below `c1`, linear between `c1` and
+/// `c2`, and constant above `c2`. The scalar overload takes squared thresholds:
+/// @f$ \rho(n^2)=n^2 @f$ for @f$ n\le c_1 @f$,
+/// @f$ \rho(n^2)=2c_1n-c_1^2 @f$ for @f$ c_1<n\le c_2 @f$, and
+/// @f$ \rho(n^2)=2c_1c_2-c_1^2 @f$ for @f$ n>c_2 @f$, where @f$ n=\sqrt{n^2} @f$.
+/// Its Jacobian scale is respectively @f$1@f$, @f$c_1/n@f$, and @f$0@f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto HuberizedL1L2(const T &n2, typename traits::params_trait<T>::Scalar c1_squared,
+                   typename traits::params_trait<T>::Scalar c2_squared,
+                   const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return HuberizedL1L2(n2.first, c1_squared, c2_squared, n2.second);
+  } else {
+    const T c1 = T(sqrt(c1_squared));
+    const T c2 = T(sqrt(c2_squared));
+    const T n = T(sqrt(std::max(n2, T(0))));
+    T l;
+    T J_scale;
+    if (n <= c1) {
+      l = n2;
+      J_scale = T(1);
+    } else if (n <= c2) {
+      l = T(2) * c1 * n - T(c1_squared);
+      J_scale = c1 / n;
+    } else {
+      l = T(2) * c1 * c2 - T(c1_squared);
+      J_scale = T(0);
+    }
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else if constexpr (traits::is_bool_v<ExportJ>) {
+      return std::make_pair(l, J_scale);
+    } else {
+      return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto HuberizedL1L2Loss(const T &x, typename traits::params_trait<T>::Scalar c1_squared,
+                       typename traits::params_trait<T>::Scalar c2_squared,
+                       const ExportJ &Jx_or_bool = nullptr) {
+  return HuberizedL1L2(SquaredL2(x, Jx_or_bool), c1_squared, c2_squared);
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto TruncatedHuber(const T &n2, typename traits::params_trait<T>::Scalar c1_squared,
+                    typename traits::params_trait<T>::Scalar c2_squared,
+                    const ExportJ &Jx_or_bool = nullptr) {
+  return HuberizedL1L2(n2, c1_squared, c2_squared, Jx_or_bool);
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto TruncatedHuberLoss(const T &x, typename traits::params_trait<T>::Scalar c1_squared,
+                        typename traits::params_trait<T>::Scalar c2_squared,
+                        const ExportJ &Jx_or_bool = nullptr) {
+  return HuberizedL1L2Loss(x, c1_squared, c2_squared, Jx_or_bool);
+}
+
+///////////////////// Hampel ////////////////////////
+
+/// @brief Hampel: a piecewise loss with scale-relative thresholds `delta`, `2*delta`, and
+/// `3*delta`. The loss is quadratic inside `delta`, linear between `delta` and `2*delta`,
+/// redescending between `2*delta` and `3*delta`, and constant beyond `3*delta`.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto Hampel(const T &n2, typename traits::params_trait<T>::Scalar th2,
+            const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return Hampel(n2.first, th2, n2.second);
+  } else {
+    const T th = T(sqrt(th2));
+    const T n = T(sqrt(std::max(n2, T(0))));
+    const T a = th;
+    const T b = T(2) * th;
+    const T c = T(3) * th;
+    T l;
+    T J_scale;
+    if (n <= a) {
+      l = n2;
+      J_scale = T(1);
+    } else if (n <= b) {
+      l = a * n;
+      J_scale = a / (T(2) * n);
+    } else if (n <= c) {
+      l = a * b + a * (c * (n - b) - (n * n - b * b) / T(2)) / (c - b);
+      J_scale = a * (c - n) / ((c - b) * T(2) * n);
+    } else {
+      l = a * b + a * (c - b) / T(2);
+      J_scale = T(0);
+    }
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else if constexpr (traits::is_bool_v<ExportJ>) {
+      return std::make_pair(l, J_scale);
+    } else {
+      return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto HampelLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
+                const ExportJ &Jx_or_bool = nullptr) {
+  return Hampel(SquaredL2(x, Jx_or_bool), th2);
+}
+
+///////////////////// Log-cosh ////////////////////////
+
+/// @brief Log-cosh: @f$ \rho(n^2)=\delta^2\log(\cosh(n/\delta)) @f$, where
+/// @f$ n=\sqrt(n^2) @f$, with Jacobian scale
+/// @f$ s(n^2)=\delta\tanh(n/\delta)/(2n) @f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto LogCosh(const T &n2, typename traits::params_trait<T>::Scalar th2,
+             const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return LogCosh(n2.first, th2, n2.second);
+  } else {
+    const T th = T(sqrt(th2));
+    const T n = T(sqrt(std::max(n2, T(0))));
+    const auto l = th2 * log(cosh(n / th));
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else {
+      const T J_scale = n > T(0) ? th * tanh(n / th) / (T(2) * n) : T(0.5);
+      if constexpr (traits::is_bool_v<ExportJ>)
+        return std::make_pair(l, J_scale);
+      else
+        return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto LogCoshLoss(const T &x, typename traits::params_trait<T>::Scalar th2,
+                 const ExportJ &Jx_or_bool = nullptr) {
+  return LogCosh(SquaredL2(x, Jx_or_bool), th2);
+}
+
+///////////////////// Barron (CVPR 2019) ////////////////////////
+
+/// @brief Barron CVPR19 robust loss. In addition to the scale `delta`, this loss accepts
+/// a shape parameter `alpha`. At `alpha == 2` it becomes the squared loss; at `alpha == 0`
+/// it becomes a Cauchy-like log loss. For other finite alpha:
+/// @f$ \rho(n^2)=\frac{\delta^2|\alpha-2|}{\alpha}
+/// \left(\left(1+\frac{n^2}{\delta^2|\alpha-2|}\right)^{\alpha/2}-1\right) @f$.
+template <
+    typename T, typename ExportJ = std::nullptr_t,
+    std::enable_if_t<!traits::is_matrix_or_array_v<T> && !traits::is_robust_residual_v<T>, int> = 0>
+auto Barron(const T &n2, typename traits::params_trait<T>::Scalar th2, double alpha,
+            const ExportJ &Jx_or_bool = nullptr) {
+  if constexpr (traits::is_pair_v<T>) {
+    return Barron(n2.first, th2, alpha, n2.second);
+  } else {
+    T l;
+    T J_scale;
+    const T a(alpha);
+    if (alpha == T(2)) {
+      l = n2 / T(2);
+      J_scale = T(1) / T(2);
+    } else if (alpha == T(0)) {
+      const auto denominator = T(1) + n2 / (T(2) * T(th2));
+      l = T(th2) * log(denominator);
+      J_scale = T(1) / (T(2) * denominator);
+    } else {
+      const T abs_a_minus_2 = abs(a - T(2));
+      const auto base = T(1) + n2 / (T(th2) * abs_a_minus_2);
+      l = T(th2) * abs_a_minus_2 / a * (pow(base, a / T(2)) - T(1));
+      J_scale = T(1) / T(2) * pow(base, a / T(2) - T(1));
+    }
+    if constexpr (std::is_null_pointer_v<ExportJ>) {
+      return l;
+    } else if constexpr (traits::is_bool_v<ExportJ>) {
+      return std::make_pair(l, J_scale);
+    } else {
+      return std::make_pair(l, (J_scale * Jx_or_bool).eval());
+    }
+  }
+}
+
+template <typename T, typename ExportJ = std::nullptr_t>
+auto BarronLoss(const T &x, typename traits::params_trait<T>::Scalar th2, double alpha,
+                const ExportJ &Jx_or_bool = nullptr) {
+  return Barron(SquaredL2(x, Jx_or_bool), th2, alpha);
+}
+
 namespace detail {
 
 template <typename LossTag, typename Scalar>
-auto RobustLossAndWeight(Scalar squared_norm, Scalar delta2) {
+auto RobustLossAndWeight(Scalar squared_norm, Scalar delta2, double alpha = 0.0,
+                         Scalar upper_delta2 = Scalar(0)) {
   if constexpr (std::is_same_v<LossTag, HuberTag>) {
     return Huber(squared_norm, delta2, true);
   } else if constexpr (std::is_same_v<LossTag, CauchyTag>) {
@@ -465,6 +852,20 @@ auto RobustLossAndWeight(Scalar squared_norm, Scalar delta2) {
     return GemanMcClure(squared_norm, delta2, true);
   } else if constexpr (std::is_same_v<LossTag, BlakeZissermanTag>) {
     return BlakeZisserman(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, WelschTag>) {
+    return Welsch(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, PseudoHuberTag>) {
+    return PseudoHuber(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, FairTag>) {
+    return Fair(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, HuberizedL1L2Tag>) {
+    return HuberizedL1L2(squared_norm, delta2, upper_delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, HampelTag>) {
+    return Hampel(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, LogCoshTag>) {
+    return LogCosh(squared_norm, delta2, true);
+  } else if constexpr (std::is_same_v<LossTag, BarronTag>) {
+    return Barron(squared_norm, delta2, alpha, true);
   } else {
     static_assert(std::is_same_v<LossTag, void>, "Unsupported robust residual loss");
   }
