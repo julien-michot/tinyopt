@@ -572,8 +572,14 @@ int main() {
 ```
 
 Robust losses are especially useful in the presence of outliers or data that is not perfectly Gaussian.
-We support many different robust norms (Tuckey, Huber, TruncatedL2, Cauchy, Arctan, GemanMcClure, BlakeZisserman),
-have a look at `<tinyopt/losses/robust_norms.h>`.
+We support many different robust norms: Tukey, Huber, TruncatedL2, Cauchy, Arctan,
+GemanMcClure, BlakeZisserman, Welsch, Pseudo-Huber, Fair, Huberized L1-L2, Hampel,
+log-cosh, and Barron (CVPR19). Hampel uses scale-relative thresholds at `delta`,
+`2 * delta`, and `3 * delta`; Barron additionally takes an alpha shape parameter:
+`losses::Barron(residual, alpha, delta)`. Huberized L1-L2 (also named Truncated Huber)
+uses two thresholds, with quadratic behavior through `c1`, linear behavior through `c2`,
+and constant loss beyond `c2`: `losses::HuberizedL1L2(residual, c1, c2)`. The scalar
+`n²` overload takes `c1²` and `c2²`. Have a look at `<tinyopt/losses/robust_norms.h>`.
 
 ## 10. Sparse optimization
 

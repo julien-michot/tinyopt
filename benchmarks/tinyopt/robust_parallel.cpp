@@ -65,7 +65,11 @@ TEST_CASE("OptimizeParallel autodiff mixed robust residual tuples", "[benchmark]
         losses::Huber(block(0), huber_delta), losses::Cauchy(block(1), 0.35),
         losses::Tukey(block(2), 0.7), losses::Truncated(block(3), 0.25),
         losses::Arctan(block(4), 0.35), losses::GemanMcClure(block(5), 0.5),
-        losses::BlakeZisserman(block(6), 0.45), (value - target).eval());
+        losses::BlakeZisserman(block(6), 0.45), losses::Welsch(block(7), 0.45),
+        losses::PseudoHuber(block(0), 0.45), losses::Fair(block(1), 0.45),
+        losses::HuberizedL1L2(block(2), 0.2, 0.6), losses::Hampel(block(3), 0.45),
+        losses::LogCosh(block(4), 0.45), losses::Barron(block(5), 1.0, 0.45),
+        (value - target).eval());
   };
   Options options = CreateOptions();
   options.num_threads = 8;
