@@ -19,6 +19,7 @@
 
 #include <tinyopt/math/solvers/base.h>
 #include <tinyopt/math/solvers/dense.h>
+#include <tinyopt/math/solvers/pcg.h>
 #if defined(TINYOPT_ENABLE_SUITESPARSE)
 #include <tinyopt/math/suitesparse.h>
 #endif
@@ -59,6 +60,7 @@ struct SparseLinearSolvers {
   bool is_analyzed_ = false;
   bool schur_enabled_ = false;
   Index num_reduced_ = 0;
+  PcgSolver<Scalar> pcg_;
 
   explicit SparseLinearSolvers(LinearSolverMethod m = LinearSolverMethod::LDLT, Index d = 0,
                                const LinearSolverOptions &opt = {})
@@ -149,6 +151,9 @@ struct SparseLinearSolvers {
         is_analyzed_ = true;
 #endif
         break;
+      case LinearSolverMethod::Pcg:
+        is_analyzed_ = true;
+        break;
       default:
         break;
     }
@@ -234,6 +239,8 @@ struct SparseLinearSolvers {
         return false;
 #endif
       }
+      case LinearSolverMethod::Pcg:
+        return A.rows() == A.cols() && A.rows() > 0;
       default:
         return false;
     }
@@ -333,6 +340,12 @@ struct SparseLinearSolvers {
     assert(A.rows() == b.rows());
     using Result = Vector<Scalar, DerivedB::RowsAtCompileTime>;
 
+    if (options.method == LinearSolverMethod::Pcg) {
+      DenseVector rhs = b;
+      if (!pcg_.Solve(A, rhs, options, num_reduced_)) return std::nullopt;
+      return Result(pcg_.solution());
+    }
+
     if (options.method == LinearSolverMethod::SuiteSparse && !schur_enabled_) {
 #if defined(TINYOPT_ENABLE_SUITESPARSE)
       return suitesparse_detail::Solve<Scalar, DerivedB::RowsAtCompileTime>(A, b);
@@ -356,6 +369,18 @@ struct SparseLinearSolvers {
     if (num_reduced_ < 0 || num_reduced_ >= H.rows() ||
         (num_reduced_ > 0 && !options.allow_schur)) {
       return std::nullopt;
+    }
+    if (options.method == LinearSolverMethod::Pcg) {
+      DenseVector dense_rhs = rhs;
+      if (options.pcg_preconditioner == PcgPreconditioner::SchurJacobi) {
+        std::vector<int> reduced_blocks(static_cast<size_t>(num_reduced_), 1);
+        SparseMatrix<Scalar> upper = H;
+        if (!pcg_.SolveSchur(upper, dense_rhs, options, num_reduced_, reduced_blocks))
+          return std::nullopt;
+      } else if (!pcg_.Solve(H, dense_rhs, options, num_reduced_)) {
+        return std::nullopt;
+      }
+      return pcg_.solution();
     }
     if (num_reduced_ == 0) {
       const auto solution = SolverLinear(H, rhs);

@@ -89,5 +89,18 @@ int main(void) {
   for (int i = 0; i < DIMS; ++i) {
     if (fabs(x[i] - target[i]) > 1e-6) return 1;
   }
+
+  for (int i = 0; i < DIMS; ++i) x[i] = 0.0;
+  options.linear_solver = TINYOPT_LINEAR_SOLVER_PCG;
+  options.pcg_tolerance = 1e-12;
+  options.pcg_preconditioner = TINYOPT_PCG_PRECONDITIONER_BLOCK_JACOBI;
+  options.exp_final_cov = 0;
+  options.final_covariance_buffer = NULL;
+  options.final_covariance_capacity = 0;
+  if (tinyopt_optimize_block_sparse(&params, &problem, &options, &summary) != TINYOPT_STATUS_OK)
+    return 2;
+  for (int i = 0; i < DIMS; ++i) {
+    if (fabs(x[i] - target[i]) > 1e-6) return 3;
+  }
   return 0;
 }
