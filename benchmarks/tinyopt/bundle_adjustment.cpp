@@ -79,7 +79,7 @@ TEST_CASE("BA block-sparse PCG BlockJacobi", "[benchmark][bundle-adjustment][pcg
                                                                   " PCG BlockJacobi",
                                       "tinyopt", verification.num_iters, verification.Converged());
 
-  BENCHMARK("2 cameras 200 points PCG BlockJacobi") {
+  BENCHMARK("2c 200p PCG BlockJacobi") {
     Problem problem = initial_problem;
     lm::Optimizer<BlockSparseLoss::Hessian> optimizer(options);
     const auto& result = optimizer(problem, loss);
