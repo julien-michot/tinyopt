@@ -43,6 +43,7 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
 
   std::optional<typename Base::Grad_t> SolveLM() const {
     if (!this->cost_.isValid()) return std::nullopt;
+    if (this->UsesMatrixFreeSystem()) return SolveMatrixFreeLM();
     auto step = this->SolveLinear(this->grad_);
     if (!step) {
       predicted_reduction_ = 0;
@@ -123,6 +124,8 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
   void ResizeStrategy(tinyopt::Index dims) override {
     if (this->options_.lm.jacobi_scaling) state_.scaling.resize(dims);
+    matrix_free_raw_direction_.resize(dims);
+    matrix_free_raw_product_.resize(dims);
   }
   bool ShouldRebuildLinearSystem() const override { return state_.rebuild_linear_system; }
   void ToSolverCoordinatesInPlace(typename Base::Grad_t &step) const override {
@@ -132,9 +135,12 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
     if (!this->options_.lm.jacobi_scaling) return;
     constexpr typename Base::Scalar min_diagonal = typename Base::Scalar(1e-6);
     constexpr typename Base::Scalar max_diagonal = typename Base::Scalar(1e32);
-    state_.scaling =
-        this->H_.diagonal().cwiseMax(min_diagonal).cwiseMin(max_diagonal).array().sqrt().inverse();
+    typename Base::Grad_t diagonal = this->UsesMatrixFreeSystem()
+                                         ? this->MatrixFreeDiagonal()
+                                         : typename Base::Grad_t(this->H_.diagonal());
+    state_.scaling = diagonal.cwiseMax(min_diagonal).cwiseMin(max_diagonal).array().sqrt().inverse();
     this->grad_.array() *= state_.scaling.array();
+    if (this->UsesMatrixFreeSystem()) return;
     if constexpr (traits::is_block_sparse_matrix_v<typename Base::H_t> ||
                   traits::is_block_tridiag_matrix_v<typename Base::H_t>)
       this->H_.scaleByDiagonal(state_.scaling);
@@ -161,6 +167,77 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
 
  private:
+  std::optional<typename Base::Grad_t> SolveMatrixFreeLM() const {
+    using Scalar = typename Base::Scalar;
+    using Grad_t = typename Base::Grad_t;
+    const bool jacobi_scaling = this->options_.lm.jacobi_scaling;
+    const auto& diagonal = this->MatrixFreeDiagonal();
+    const auto apply_operator = [this, jacobi_scaling, &diagonal](const auto& direction,
+                                                                  auto& output) {
+      auto& raw_direction = matrix_free_raw_direction_;
+      auto& raw_product = matrix_free_raw_product_;
+      raw_direction = direction;
+      if (jacobi_scaling) raw_direction.array() *= state_.scaling.array();
+      raw_product.setZero();
+      if (!this->ApplyMatrixFreeHessianVector(raw_direction, raw_product) ||
+          !raw_product.allFinite()) {
+        return false;
+      }
+      if (jacobi_scaling) {
+        output.array() = state_.scaling.array() * raw_product.array() +
+                         state_.lambda * direction.array();
+      } else {
+        output = raw_product;
+        output.array() += state_.lambda * diagonal.array() * direction.array();
+      }
+      return output.allFinite();
+    };
+    const auto apply_preconditioner = [this, jacobi_scaling, &diagonal](const auto& rhs,
+                                                                        auto& output) {
+      if (this->options_.linear.pcg_preconditioner == PcgPreconditioner::UserProvided) {
+        matrix_free_raw_direction_ = rhs;
+        matrix_free_raw_product_.setZero();
+        if (!this->ApplyMatrixFreePreconditioner(matrix_free_raw_direction_,
+                                                 matrix_free_raw_product_)) {
+          return false;
+        }
+        output = matrix_free_raw_product_;
+        return output.allFinite();
+      }
+      if (jacobi_scaling) {
+        const Scalar factor = Scalar(1) + state_.lambda;
+        if (!std::isfinite(factor) || factor <= Scalar(0)) return false;
+        output = rhs / factor;
+      } else {
+        const auto system_diagonal = (Scalar(1) + state_.lambda) * diagonal.array();
+        if (!system_diagonal.isFinite().all() || (system_diagonal <= Scalar(0)).any()) return false;
+        output.array() = rhs.array() / system_diagonal;
+      }
+      return output.allFinite();
+    };
+
+    Grad_t rhs = -this->grad_;
+    if (!matrix_free_pcg_.SolveOperator(rhs, this->options_.linear, apply_operator,
+                                        apply_preconditioner)) {
+      predicted_reduction_ = Scalar(0);
+      return std::nullopt;
+    }
+
+    Grad_t step = matrix_free_pcg_.solution();
+    if (jacobi_scaling) {
+      predicted_reduction_ = Scalar(0.5) *
+                             (-this->grad_.dot(step) + state_.lambda * step.squaredNorm());
+      step.array() *= state_.scaling.array();
+    } else {
+      predicted_reduction_ =
+          Scalar(0.5) * (-this->grad_.dot(step) +
+                         state_.lambda * step.dot(diagonal.cwiseProduct(step)));
+    }
+    if (predicted_reduction_ < Scalar(0)) predicted_reduction_ = Scalar(0);
+    if (!step.allFinite()) return std::nullopt;
+    return step;
+  }
+
   template <typename H>
   void ApplyJacobiScaling(H &hessian, bool inverse) const {
     const auto scale = [&](auto &value, tinyopt::Index row, tinyopt::Index column) {
@@ -184,6 +261,9 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
 
   State state_;
+  mutable PcgSolver<typename Base::Scalar> matrix_free_pcg_;
+  mutable typename Base::Grad_t matrix_free_raw_direction_;
+  mutable typename Base::Grad_t matrix_free_raw_product_;
   mutable typename Base::Scalar predicted_reduction_ = 0;
 };
 

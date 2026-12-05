@@ -500,6 +500,31 @@ Options options;
 options.linear.method = LinearSolverMethod::IncompleteCholesky;
 ```
 
+For iterative sparse systems, select preconditioned conjugate gradients and configure its
+preconditioner through the same `Options::linear` group:
+
+```cpp
+Options options;
+options.linear.method = LinearSolverMethod::Pcg;
+options.linear.pcg_preconditioner = PcgPreconditioner::BlockJacobi;
+options.linear.pcg_tolerance = 1e-8;
+options.linear.pcg_max_iters = 1000;
+```
+
+PCG supports diagonal, incomplete-Cholesky, modified incomplete-Cholesky, threshold
+incomplete-Cholesky, block-Jacobi, Schur-Jacobi, additive-Schwarz, and two-level additive-Schwarz
+preconditioning. Block-based preconditioners use the block layout from `BlockSparseMatrix`; sparse
+matrices without block metadata use scalar blocks. `pcg_fill_level` configures symbolic fill for
+incomplete-Cholesky variants, and `pcg_drop_tolerance` configures threshold dropping.
+
+Levenberg-Marquardt can avoid assembling the Hessian when its accumulator supplies
+`has_hessian_vector()`, `hessian_vector(x, direction, output)`, and
+`hessian_diagonal(x, output)`, plus a gradient-only overload. Matrix-free PCG supports the diagonal
+preconditioner and a user callback `apply_preconditioner(x, rhs, output)` selected by
+`PcgPreconditioner::UserProvided`. Use sparse Hessian storage to avoid allocating a dense placeholder;
+matrix-free mode currently does not support fixed or Schur-reduced parameters, covariance output, or
+the assembled-only PCG preconditioners.
+
 Pixi provides `pixi run test-suitesparse` for the dedicated solver test and
 `pixi run bench-suitesparse` for the sparse benchmark.
 
