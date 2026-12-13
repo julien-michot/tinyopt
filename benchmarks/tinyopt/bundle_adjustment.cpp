@@ -59,6 +59,34 @@ TEST_CASE("BA block-sparse", "[benchmark][bundle-adjustment][sparse]") {
   };
 }
 
+TEST_CASE("BA block-sparse PCG BlockJacobi", "[benchmark][bundle-adjustment][pcg]") {
+  const Problem initial_problem = MakeProblem(2, 200);
+  const BlockSparseLoss loss;
+  Options options = CreateBundleAdjustmentOptions();
+  options.stop.max_iters = 100;
+  options.linear.method = LinearSolverMethod::Pcg;
+  options.linear.pcg_preconditioner = PcgPreconditioner::BlockJacobi;
+  options.linear.pcg_tolerance = 1e-8;
+  options.linear.pcg_max_iters = 1000;
+
+  Problem verification_problem = initial_problem;
+  lm::Optimizer<BlockSparseLoss::Hessian> verification_optimizer(options);
+  const auto& verification = verification_optimizer(verification_problem, loss);
+  REQUIRE(verification.Succeeded());
+  REQUIRE(verification.Converged());
+  REQUIRE(verification.final_cost.cost < MaxFinalCost(initial_problem));
+  tinyopt::benchmark::PrintIterations("Bundle adjustment", ProblemLabel(initial_problem) +
+                                                                  " PCG BlockJacobi",
+                                      "tinyopt", verification.num_iters, verification.Converged());
+
+  BENCHMARK("2c 200p PCG BlockJacobi") {
+    Problem problem = initial_problem;
+    lm::Optimizer<BlockSparseLoss::Hessian> optimizer(options);
+    const auto& result = optimizer(problem, loss);
+    return result.final_cost.cost;
+  };
+}
+
 #if defined(TINYOPT_USE_OPENMP)
 struct BundleAdjustmentFactor {
   using Hessian = BlockSparseLoss::Hessian;

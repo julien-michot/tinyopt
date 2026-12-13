@@ -19,6 +19,25 @@ static_assert(static_cast<int>(LinearSolverMethod::SuiteSparse) ==
               TINYOPT_LINEAR_SOLVER_SUITESPARSE);
 static_assert(static_cast<int>(LinearSolverMethod::IncompleteCholesky) ==
               TINYOPT_LINEAR_SOLVER_INCOMPLETE_CHOLESKY);
+static_assert(static_cast<int>(LinearSolverMethod::Pcg) == TINYOPT_LINEAR_SOLVER_PCG);
+static_assert(static_cast<int>(PcgPreconditioner::Diagonal) ==
+              TINYOPT_PCG_PRECONDITIONER_DIAGONAL);
+static_assert(static_cast<int>(PcgPreconditioner::IncompleteCholesky) ==
+              TINYOPT_PCG_PRECONDITIONER_INCOMPLETE_CHOLESKY);
+static_assert(static_cast<int>(PcgPreconditioner::ModifiedIncompleteCholesky) ==
+              TINYOPT_PCG_PRECONDITIONER_MODIFIED_INCOMPLETE_CHOLESKY);
+static_assert(static_cast<int>(PcgPreconditioner::ThresholdIncompleteCholesky) ==
+              TINYOPT_PCG_PRECONDITIONER_THRESHOLD_INCOMPLETE_CHOLESKY);
+static_assert(static_cast<int>(PcgPreconditioner::BlockJacobi) ==
+              TINYOPT_PCG_PRECONDITIONER_BLOCK_JACOBI);
+static_assert(static_cast<int>(PcgPreconditioner::SchurJacobi) ==
+              TINYOPT_PCG_PRECONDITIONER_SCHUR_JACOBI);
+static_assert(static_cast<int>(PcgPreconditioner::AdditiveSchwarz) ==
+              TINYOPT_PCG_PRECONDITIONER_ADDITIVE_SCHWARZ);
+static_assert(static_cast<int>(PcgPreconditioner::TwoLevelAdditiveSchwarz) ==
+              TINYOPT_PCG_PRECONDITIONER_TWO_LEVEL_ADDITIVE_SCHWARZ);
+static_assert(static_cast<int>(PcgPreconditioner::UserProvided) ==
+              TINYOPT_PCG_PRECONDITIONER_USER_PROVIDED);
 static_assert(static_cast<int>(LinearSolverMethod::SVD) == TINYOPT_LINEAR_SOLVER_SVD);
 static_assert(static_cast<int>(Options::LineSearchMethod::None) == TINYOPT_LINE_SEARCH_NONE);
 static_assert(static_cast<int>(Options::LineSearchMethod::Backtracking) ==
@@ -40,6 +59,12 @@ inline tinyopt_options_t ToCOptions(const Options &source) {
   result.solver_type = static_cast<tinyopt_solver_t>(source.solver_type);
   result.linear_solver = static_cast<tinyopt_linear_solver_t>(source.linear.method);
   result.svd_relative_threshold = source.linear.svd_relative_threshold;
+  result.pcg_tolerance = source.linear.pcg_tolerance;
+  result.pcg_max_iters = source.linear.pcg_max_iters;
+  result.pcg_preconditioner =
+      static_cast<tinyopt_pcg_preconditioner_t>(source.linear.pcg_preconditioner);
+  result.pcg_fill_level = source.linear.pcg_fill_level;
+  result.pcg_drop_tolerance = source.linear.pcg_drop_tolerance;
   result.num_threads = source.num_threads;
   result.exp_final_cov = source.exp.final_cov;
   result.exp_final_cov_pattern =
@@ -111,6 +136,12 @@ inline Options ToTinyoptOptions(const tinyopt_options_t *source) {
   Options result(static_cast<Options::Solver>(source->solver_type));
   result.linear.method = static_cast<LinearSolverMethod>(source->linear_solver);
   result.linear.svd_relative_threshold = source->svd_relative_threshold;
+  result.linear.pcg_tolerance = source->pcg_tolerance;
+  result.linear.pcg_max_iters = source->pcg_max_iters;
+  result.linear.pcg_preconditioner =
+      static_cast<PcgPreconditioner>(source->pcg_preconditioner);
+  result.linear.pcg_fill_level = source->pcg_fill_level;
+  result.linear.pcg_drop_tolerance = source->pcg_drop_tolerance;
   result.num_threads = source->num_threads;
   result.exp.final_cov = source->exp_final_cov != 0;
   result.exp.final_cov_pattern = static_cast<CovariancePattern>(source->exp_final_cov_pattern);

@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 #if defined(TINYOPT_ENABLE_LINEAR_SOLVER_LDLT) || defined(TINYOPT_ENABLE_LINEAR_SOLVER_LLT)
 #include <Eigen/Cholesky>
@@ -22,6 +23,9 @@
 
 #include <tinyopt/math/inverse.h>
 #include <tinyopt/math/solvers/base.h>
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+#include <tinyopt/math/solvers/pcg.h>
+#endif
 
 namespace tinyopt {
 
@@ -54,6 +58,9 @@ struct DenseLinearSolvers {
 #endif
 #if defined(TINYOPT_ENABLE_LINEAR_SOLVER_SVD)
   Eigen::JacobiSVD<MatrixType, Eigen::ComputeFullU | Eigen::ComputeFullV> svd_;
+#endif
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  std::optional<PcgSolver<Scalar>> pcg_;
 #endif
 
   explicit DenseLinearSolvers(LinearSolverMethod m = LinearSolverMethod::LDLT,
@@ -246,6 +253,23 @@ struct DenseLinearSolvers {
  public:
   [[nodiscard]] LinearSolverMethod GetMethod() const { return options.method; }
   [[nodiscard]] Index Dims() const { return dims; }
+
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  template <typename DerivedB, typename ApplyOperator, typename ApplyPreconditioner>
+  bool SolveOperator(const MatrixBase<DerivedB> &rhs, ApplyOperator &&apply_operator,
+                     ApplyPreconditioner &&apply_preconditioner) {
+    if (options.method != LinearSolverMethod::Pcg || rhs.size() <= 0) return false;
+    if (!pcg_) pcg_.emplace();
+    Vector<Scalar, Dynamic> dense_rhs = rhs;
+    return pcg_->SolveOperator(dense_rhs, options, std::forward<ApplyOperator>(apply_operator),
+                               std::forward<ApplyPreconditioner>(apply_preconditioner));
+  }
+
+  [[nodiscard]] const Vector<Scalar, Dynamic> &pcg_solution() const {
+    static const Vector<Scalar, Dynamic> empty_solution;
+    return pcg_ ? pcg_->solution() : empty_solution;
+  }
+#endif
 
   template <typename DerivedA, typename DerivedB>
   std::optional<VectorType> Solve(const MatrixBase<DerivedA> &H, const MatrixBase<DerivedB> &rhs) {

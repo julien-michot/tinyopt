@@ -114,6 +114,17 @@ pointers. The scalar callback receives the current error, squared step norm, and
 callback receives its own user-data pointer. The vector callback receives float `x` and `dx` arrays with an
 explicit dimension, matching Tinyopt's existing float callback contract.
 
+Sparse and block-sparse problems can select `TINYOPT_LINEAR_SOLVER_PCG` and configure
+`pcg_tolerance`, `pcg_max_iters`, and `pcg_preconditioner`. Available preconditioners are listed by
+`tinyopt_pcg_preconditioner_t`; block-Jacobi and Schwarz methods use the problem's block layout.
+`pcg_fill_level` and `pcg_drop_tolerance` configure incomplete-Cholesky variants. These additions
+extend the public `tinyopt_options_t` struct, so C clients must rebuild against the updated header.
+For matrix-free LM, a `TINYOPT_EVAL_HESSIAN` problem may also provide `hessian_vector` and
+`hessian_diagonal` callbacks. Select diagonal preconditioning or provide `apply_preconditioner` and
+select `TINYOPT_PCG_PRECONDITIONER_USER_PROVIDED`. The accumulation callback must accept a `NULL`
+Hessian pointer in matrix-free mode. Matrix-free mode does not support fixed or Schur-reduced
+parameters, covariance output, or assembled-only preconditioners.
+
 Line search options are exposed via `line_search_method` (`TINYOPT_LINE_SEARCH_NONE`,
 `TINYOPT_LINE_SEARCH_BACKTRACKING`, `TINYOPT_LINE_SEARCH_WOLFE`, or
 `TINYOPT_LINE_SEARCH_GOLDEN_SECTION`), along with parameter fields `line_search_c1`,

@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <optional>
+#include <utility>
 
 #include <Eigen/SparseCholesky>
 #if defined(TINYOPT_ENABLE_LINEAR_SOLVER_LU)
@@ -19,6 +20,9 @@
 
 #include <tinyopt/math/solvers/base.h>
 #include <tinyopt/math/solvers/dense.h>
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+#include <tinyopt/math/solvers/pcg.h>
+#endif
 #if defined(TINYOPT_ENABLE_SUITESPARSE)
 #include <tinyopt/math/suitesparse.h>
 #endif
@@ -59,6 +63,9 @@ struct SparseLinearSolvers {
   bool is_analyzed_ = false;
   bool schur_enabled_ = false;
   Index num_reduced_ = 0;
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  PcgSolver<Scalar> pcg_;
+#endif
 
   explicit SparseLinearSolvers(LinearSolverMethod m = LinearSolverMethod::LDLT, Index d = 0,
                                const LinearSolverOptions &opt = {})
@@ -149,6 +156,9 @@ struct SparseLinearSolvers {
         is_analyzed_ = true;
 #endif
         break;
+      case LinearSolverMethod::Pcg:
+        is_analyzed_ = true;
+        break;
       default:
         break;
     }
@@ -234,6 +244,8 @@ struct SparseLinearSolvers {
         return false;
 #endif
       }
+      case LinearSolverMethod::Pcg:
+        return A.rows() == A.cols() && A.rows() > 0;
       default:
         return false;
     }
@@ -333,6 +345,14 @@ struct SparseLinearSolvers {
     assert(A.rows() == b.rows());
     using Result = Vector<Scalar, DerivedB::RowsAtCompileTime>;
 
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+    if (options.method == LinearSolverMethod::Pcg) {
+      DenseVector rhs = b;
+      if (!pcg_.Solve(A, rhs, options, num_reduced_)) return std::nullopt;
+      return Result(pcg_.solution());
+    }
+#endif
+
     if (options.method == LinearSolverMethod::SuiteSparse && !schur_enabled_) {
 #if defined(TINYOPT_ENABLE_SUITESPARSE)
       return suitesparse_detail::Solve<Scalar, DerivedB::RowsAtCompileTime>(A, b);
@@ -357,6 +377,21 @@ struct SparseLinearSolvers {
         (num_reduced_ > 0 && !options.allow_schur)) {
       return std::nullopt;
     }
+
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+    if (options.method == LinearSolverMethod::Pcg) {
+      DenseVector dense_rhs = rhs;
+      if (options.pcg_preconditioner == PcgPreconditioner::SchurJacobi) {
+        std::vector<int> reduced_blocks(static_cast<size_t>(num_reduced_), 1);
+        SparseMatrix<Scalar> upper = H;
+        if (!pcg_.SolveSchur(upper, dense_rhs, options, num_reduced_, reduced_blocks))
+          return std::nullopt;
+      } else if (!pcg_.Solve(H, dense_rhs, options, num_reduced_)) {
+        return std::nullopt;
+      }
+      return pcg_.solution();
+    }
+#endif
     if (num_reduced_ == 0) {
       const auto solution = SolverLinear(H, rhs);
       if (!solution) return std::nullopt;
@@ -365,6 +400,19 @@ struct SparseLinearSolvers {
 
     return SolveSchur(H, rhs);
   }
+
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  template <typename DerivedB, typename ApplyOperator, typename ApplyPreconditioner>
+  bool SolveOperator(const MatrixBase<DerivedB> &rhs, ApplyOperator &&apply_operator,
+                     ApplyPreconditioner &&apply_preconditioner) {
+    if (options.method != LinearSolverMethod::Pcg || rhs.size() <= 0) return false;
+    const DenseVector dense_rhs = rhs;
+    return pcg_.SolveOperator(dense_rhs, options, std::forward<ApplyOperator>(apply_operator),
+                              std::forward<ApplyPreconditioner>(apply_preconditioner));
+  }
+
+  [[nodiscard]] const DenseVector &pcg_solution() const { return pcg_.solution(); }
+#endif
 
   template <typename InputMatrixType>
   std::optional<MatrixType> Inverse(const InputMatrixType &H) {

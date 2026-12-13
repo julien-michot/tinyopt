@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <exception>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include <tinyopt/optimize.h>
@@ -92,6 +93,67 @@ struct HessianCallback {
       throw UserStopRequested{};
     return cost;
   }
+};
+
+template <typename Scalar, typename Params, typename Problem>
+class MatrixFreeHessianCallback {
+ public:
+  explicit MatrixFreeHessianCallback(const Problem& problem)
+      : callback_(problem.fn.acc_hessian),
+        hessian_vector_(problem.hessian_vector),
+        hessian_diagonal_(problem.hessian_diagonal),
+        apply_preconditioner_(problem.apply_preconditioner),
+        user_data_(problem.user_data) {}
+
+  template <typename Gradient, typename Hessian>
+  Cost operator()(const Params& params, Gradient& gradient, Hessian&& hessian) const {
+    Scalar cost = 0;
+    Scalar* gradient_data = nullptr;
+    Scalar* hessian_data = nullptr;
+    if constexpr (!traits::is_nullptr_v<Gradient>) gradient_data = gradient.data();
+    if constexpr (!traits::is_nullptr_v<Hessian>) hessian_data = hessian.data();
+    if (callback_(params.values.data(), static_cast<int>(params.dims()), &cost, gradient_data,
+                  hessian_data, user_data_) != 0) {
+      throw UserStopRequested{};
+    }
+    return Cost(cost, 1);
+  }
+
+  bool hessian_vector(const Params& params, const Vector<Scalar, Dynamic>& direction,
+                      Vector<Scalar, Dynamic>& output) const {
+    if (hessian_vector_ == nullptr || hessian_diagonal_ == nullptr) return false;
+    if (hessian_vector_(params.values.data(), static_cast<int>(params.dims()), direction.data(),
+                        output.data(), user_data_) != 0) {
+      throw UserStopRequested{};
+    }
+    return true;
+  }
+
+  bool hessian_diagonal(const Params& params, Vector<Scalar, Dynamic>& output) const {
+    if (hessian_diagonal_ == nullptr) return false;
+    if (hessian_diagonal_(params.values.data(), static_cast<int>(params.dims()), output.data(),
+                          user_data_) != 0) {
+      throw UserStopRequested{};
+    }
+    return true;
+  }
+
+  bool apply_preconditioner(const Params& params, const Vector<Scalar, Dynamic>& rhs,
+                            Vector<Scalar, Dynamic>& output) const {
+    if (apply_preconditioner_ == nullptr) return false;
+    if (apply_preconditioner_(params.values.data(), static_cast<int>(params.dims()), rhs.data(),
+                              output.data(), user_data_) != 0) {
+      throw UserStopRequested{};
+    }
+    return true;
+  }
+
+ private:
+  decltype(std::declval<Problem>().fn.acc_hessian) callback_;
+  decltype(std::declval<Problem>().hessian_vector) hessian_vector_;
+  decltype(std::declval<Problem>().hessian_diagonal) hessian_diagonal_;
+  decltype(std::declval<Problem>().apply_preconditioner) apply_preconditioner_;
+  void* user_data_;
 };
 
 template <typename Scalar, typename Params, typename Callback>
@@ -223,6 +285,17 @@ Summary OptimizeProblem(Params &params, const Problem &problem, const Options &o
     case TINYOPT_EVAL_HESSIAN: {
       if (problem.fn.acc_hessian == nullptr)
         throw std::invalid_argument("Missing Hessian accumulation callback");
+      const bool has_any_matrix_free_callback = problem.hessian_vector != nullptr ||
+                                                problem.hessian_diagonal != nullptr ||
+                                                problem.apply_preconditioner != nullptr;
+      if (has_any_matrix_free_callback &&
+          (problem.hessian_vector == nullptr || problem.hessian_diagonal == nullptr)) {
+        throw std::invalid_argument("Matrix-free Hessian requires product and diagonal callbacks");
+      }
+      if (has_any_matrix_free_callback && options.linear.method == LinearSolverMethod::Pcg) {
+        return Optimize(
+            params, MatrixFreeHessianCallback<Scalar, Params, Problem>(problem), options);
+      }
       return Optimize(params,
                       HessianCallback<Scalar, Params, decltype(problem.fn.acc_hessian)>{
                           problem.fn.acc_hessian, problem.user_data},

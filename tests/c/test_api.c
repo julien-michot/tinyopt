@@ -113,6 +113,35 @@ static int accumulate_gradient(const double *x, int dims, double *cost, double *
   return 0;
 }
 
+static int hessian_vector(const double *x, int dims, const double *vector, double *result,
+                          void *user_data) {
+  (void)x;
+  (void)user_data;
+  if (dims != 2) return 1;
+  result[0] = vector[0];
+  result[1] = vector[1];
+  return 0;
+}
+
+static int hessian_diagonal(const double *x, int dims, double *diagonal, void *user_data) {
+  (void)x;
+  (void)user_data;
+  if (dims != 2) return 1;
+  diagonal[0] = 1.0;
+  diagonal[1] = 1.0;
+  return 0;
+}
+
+static int identity_preconditioner(const double *x, int dims, const double *rhs, double *result,
+                                   void *user_data) {
+  (void)x;
+  (void)user_data;
+  if (dims != 2) return 1;
+  result[0] = rhs[0];
+  result[1] = rhs[1];
+  return 0;
+}
+
 int main(void) {
   double x[] = {10.0, -5.0};
   TestData data = {{2.0, 4.0}, 0};
@@ -142,7 +171,9 @@ int main(void) {
       options.linear_solver != TINYOPT_LINEAR_SOLVER_LDLT || options.log_error_symbol == NULL ||
       options.min_gradient_max != 1e-10f || options.min_relative_error_decrease != 1e-6f ||
       options.min_step_rel_norm_squared != 1e-16f ||
-      options.line_search_method != TINYOPT_LINE_SEARCH_NONE)
+      options.line_search_method != TINYOPT_LINE_SEARCH_NONE ||
+      options.pcg_tolerance != 1e-8 || options.pcg_max_iters != 1000 ||
+      options.pcg_preconditioner != TINYOPT_PCG_PRECONDITIONER_INCOMPLETE_CHOLESKY)
     return 4;
   options.exp_save_history = 0;
   options.exp_measure_time = 0;
@@ -313,6 +344,32 @@ int main(void) {
   data.provide_jacobian = 1;
   if (tinyopt_optimize(&params, &problem, &options, &summary) != TINYOPT_STATUS_OK) return 23;
   if (summary.used_numerical_differentiation != 0) return 24;
+
+  tinyopt_problem_t matrix_free_problem = {0};
+  matrix_free_problem.type = TINYOPT_EVAL_HESSIAN;
+  matrix_free_problem.fn.acc_hessian = accumulate_hessian;
+  matrix_free_problem.user_data = &data;
+  matrix_free_problem.hessian_vector = hessian_vector;
+  matrix_free_problem.hessian_diagonal = hessian_diagonal;
+  matrix_free_problem.apply_preconditioner = identity_preconditioner;
+  options.linear_solver = TINYOPT_LINEAR_SOLVER_PCG;
+  options.pcg_tolerance = 1e-12;
+  options.exp_final_cov = 0;
+  options.final_covariance_buffer = NULL;
+  options.final_covariance_capacity = 0;
+  options.pcg_preconditioner = TINYOPT_PCG_PRECONDITIONER_DIAGONAL;
+  x[0] = 10.0;
+  x[1] = -5.0;
+  if (tinyopt_optimize(&params, &matrix_free_problem, &options, &summary) != TINYOPT_STATUS_OK)
+    return 47;
+  if (fabs(x[0] - data.target[0]) > 1e-6 || fabs(x[1] - data.target[1]) > 1e-6) return 48;
+
+  options.pcg_preconditioner = TINYOPT_PCG_PRECONDITIONER_USER_PROVIDED;
+  x[0] = 10.0;
+  x[1] = -5.0;
+  if (tinyopt_optimize(&params, &matrix_free_problem, &options, &summary) != TINYOPT_STATUS_OK)
+    return 49;
+  if (fabs(x[0] - data.target[0]) > 1e-6 || fabs(x[1] - data.target[1]) > 1e-6) return 50;
 
   return 0;
 }

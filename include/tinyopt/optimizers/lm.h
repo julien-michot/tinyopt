@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include <tinyopt/optimizers/optimizer2.h>
 
 namespace tinyopt::lm {
@@ -43,6 +45,7 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
 
   std::optional<typename Base::Grad_t> SolveLM() const {
     if (!this->cost_.isValid()) return std::nullopt;
+    if (this->UsesMatrixFreeSystem()) return SolveMatrixFreeLM();
     auto step = this->SolveLinear(this->grad_);
     if (!step) {
       predicted_reduction_ = 0;
@@ -132,9 +135,12 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
     if (!this->options_.lm.jacobi_scaling) return;
     constexpr typename Base::Scalar min_diagonal = typename Base::Scalar(1e-6);
     constexpr typename Base::Scalar max_diagonal = typename Base::Scalar(1e32);
-    state_.scaling =
-        this->H_.diagonal().cwiseMax(min_diagonal).cwiseMin(max_diagonal).array().sqrt().inverse();
+    typename Base::Grad_t diagonal = this->UsesMatrixFreeSystem()
+                                         ? this->MatrixFreeDiagonal()
+                                         : typename Base::Grad_t(this->H_.diagonal());
+    state_.scaling = diagonal.cwiseMax(min_diagonal).cwiseMin(max_diagonal).array().sqrt().inverse();
     this->grad_.array() *= state_.scaling.array();
+    if (this->UsesMatrixFreeSystem()) return;
     if constexpr (traits::is_block_sparse_matrix_v<typename Base::H_t> ||
                   traits::is_block_tridiag_matrix_v<typename Base::H_t>)
       this->H_.scaleByDiagonal(state_.scaling);
@@ -161,6 +167,71 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
 
  private:
+  std::optional<typename Base::Grad_t> SolveMatrixFreeLM() const {
+    using Scalar = typename Base::Scalar;
+    using Grad_t = typename Base::Grad_t;
+    const bool jacobi_scaling = this->options_.lm.jacobi_scaling;
+    const auto& diagonal = this->MatrixFreeDiagonal();
+    const auto apply_operator = [this, jacobi_scaling, &diagonal](const auto& direction,
+                                                                  auto& output, auto& workspace) {
+      const auto& operator_direction = [&]() -> const auto& {
+        if (jacobi_scaling) {
+          workspace.array() = state_.scaling.array() * direction.array();
+          return workspace;
+        }
+        return direction;
+      }();
+      if (!this->ApplyMatrixFreeHessianVector(operator_direction, output) ||
+          !output.allFinite()) {
+        return false;
+      }
+      if (jacobi_scaling) {
+        output.array() = state_.scaling.array() * output.array() +
+                         state_.lambda * direction.array();
+      } else {
+        output.array() += state_.lambda * diagonal.array() * direction.array();
+      }
+      return output.allFinite();
+    };
+    const auto apply_preconditioner = [this, jacobi_scaling, &diagonal](const auto& rhs,
+                                                                        auto& output) {
+      if (this->options_.linear.pcg_preconditioner == PcgPreconditioner::UserProvided) {
+        return this->ApplyMatrixFreePreconditioner(rhs, output) && output.allFinite();
+      }
+      if (jacobi_scaling) {
+        const Scalar factor = Scalar(1) + state_.lambda;
+        if (!std::isfinite(factor) || factor <= Scalar(0)) return false;
+        output = rhs / factor;
+      } else {
+        const auto system_diagonal = (Scalar(1) + state_.lambda) * diagonal.array();
+        if (!system_diagonal.isFinite().all() || (system_diagonal <= Scalar(0)).any()) return false;
+        output.array() = rhs.array() / system_diagonal;
+      }
+      return output.allFinite();
+    };
+
+    Grad_t rhs = -this->grad_;
+    auto maybe_step = this->SolveMatrixFreePCG(rhs, apply_operator, apply_preconditioner);
+    if (!maybe_step) {
+      predicted_reduction_ = Scalar(0);
+      return std::nullopt;
+    }
+
+    Grad_t step = std::move(*maybe_step);
+    if (jacobi_scaling) {
+      predicted_reduction_ = Scalar(0.5) *
+                             (-this->grad_.dot(step) + state_.lambda * step.squaredNorm());
+      step.array() *= state_.scaling.array();
+    } else {
+      predicted_reduction_ =
+          Scalar(0.5) * (-this->grad_.dot(step) +
+                         state_.lambda * step.dot(diagonal.cwiseProduct(step)));
+    }
+    if (predicted_reduction_ < Scalar(0)) predicted_reduction_ = Scalar(0);
+    if (!step.allFinite()) return std::nullopt;
+    return step;
+  }
+
   template <typename H>
   void ApplyJacobiScaling(H &hessian, bool inverse) const {
     const auto scale = [&](auto &value, tinyopt::Index row, tinyopt::Index column) {

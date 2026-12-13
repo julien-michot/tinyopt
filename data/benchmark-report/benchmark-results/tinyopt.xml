@@ -295,6 +295,19 @@
       </StdOut>
     </OverallResult>
   </TestCase>
+  <TestCase name="BA block-sparse PCG BlockJacobi" tags="[benchmark][bundle-adjustment][pcg]" filename="/home/julien/dev/eta/tinyopt2/benchmarks/tinyopt/bundle_adjustment.cpp" line="62">
+    <BenchmarkResults name="2c 200p PCG BlockJacobi" samples="10" resamples="100000" iterations="1" clockResolution="15.8371" estimatedDuration="3.76553e+08">
+      <!-- All values in nano seconds -->
+      <mean value="3.75808e+07" lowerBound="3.75808e+07" upperBound="3.75808e+07" ci="0"/>
+      <standardDeviation value="0" lowerBound="0" upperBound="0" ci="0"/>
+      <outliers variance="0" lowMild="0" lowSevere="0" highMild="0" highSevere="0"/>
+    </BenchmarkResults>
+    <OverallResult success="true" skips="0">
+      <StdOut>
+[iterations] Bundle adjustment | 2c 200p PCG BlockJacobi | tinyopt | 9 | ok
+      </StdOut>
+    </OverallResult>
+  </TestCase>
   <TestCase name="BA block-sparse multithread" tags="[benchmark][mt]" filename="/home/julien/dev/eta/tinyopt2/benchmarks/tinyopt/bundle_adjustment.cpp" line="65">
 MT_RESULT backend=tinyopt one_thread_ms=1642.029 eight_threads_ms=1232.883 speedup=1.332 one_thread_cost=43750.7299981 eight_threads_cost=43750.7299981
 MT_ITERATIONS backend=tinyopt one_thread=15 eight_threads=15
@@ -312,6 +325,6 @@ MT_ITERATIONS backend=tinyopt one_thread=15 eight_threads=15
     </BenchmarkResults>
     <OverallResult success="true" skips="0"/>
   </TestCase>
-  <OverallResults successes="185" failures="0" expectedFailures="0" skips="0"/>
-  <OverallResultsCases successes="13" failures="0" expectedFailures="0" skips="0"/>
+  <OverallResults successes="188" failures="0" expectedFailures="0" skips="0"/>
+  <OverallResultsCases successes="14" failures="0" expectedFailures="0" skips="0"/>
 </Catch2TestRun>

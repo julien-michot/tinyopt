@@ -21,6 +21,12 @@ typedef int (*tinyopt_acc_grad_funcf_t)(const float *x, int dims, float *cost, f
                                         void *user_data);
 typedef int (*tinyopt_acc_hessian_funcf_t)(const float *x, int dims, float *cost, float *gradient,
                                            float *hessian, void *user_data);
+typedef int (*tinyopt_hessian_vector_funcf_t)(const float *x, int dims, const float *vector,
+                                              float *result, void *user_data);
+typedef int (*tinyopt_hessian_diagonal_funcf_t)(const float *x, int dims, float *diagonal,
+                                                void *user_data);
+typedef int (*tinyopt_preconditioner_funcf_t)(const float *x, int dims, const float *rhs,
+                                              float *result, void *user_data);
 
 typedef struct tinyopt_problemf_t {
   tinyopt_eval_type_t type; /* Callback evaluation mode. */
@@ -32,6 +38,9 @@ typedef struct tinyopt_problemf_t {
   } fn;                                      /* Callback matching type. */
   int num_residuals;                         /* Number of residuals in residual evaluation mode. */
   void *user_data; /* User data passed unchanged to the selected callback. */
+  tinyopt_hessian_vector_funcf_t hessian_vector; /* Optional matrix-free Hessian product. */
+  tinyopt_hessian_diagonal_funcf_t hessian_diagonal; /* Optional matrix-free Hessian diagonal. */
+  tinyopt_preconditioner_funcf_t apply_preconditioner; /* Optional inverse preconditioner. */
 } tinyopt_problemf_t;
 
 #ifdef __cplusplus

@@ -3,6 +3,10 @@
 
 #pragma once
 
+#include <concepts>
+#include <functional>
+#include <type_traits>
+
 #include <tinyopt/covariance.h>
 #include <tinyopt/math/block_sparse.h>
 #include <tinyopt/math/matrix_conversion.h>
@@ -58,6 +62,9 @@ class Optimizer2Base
 
   void reset() {
     clear();
+    matrix_free_ = false;
+    matrix_free_hessian_vector_ = {};
+    matrix_free_preconditioner_ = {};
     use_fixed_permutation_ = false;
     this->clearReduced();
     solver_.reset();
@@ -106,6 +113,7 @@ class Optimizer2Base
   void InitOptimization(Index dims) { InitFixedPermutation(dims); }
 
   void AnalyzeOptimization() {
+    if (matrix_free_) return;
     if (!solver_.Analyze(H_, num_reduced_)) {
       throw std::invalid_argument("Invalid Hessian pattern or reduced dimension");
     }
@@ -163,9 +171,85 @@ class Optimizer2Base
 
   template <typename X_t, typename AccFunc>
   bool Accumulate(const X_t &x, const AccFunc &acc) {
-    cost_ = acc(x, grad_, H_);
-    NormalizeCost(cost_);
-    return cost_.isValid();
+    if constexpr (requires(const AccFunc &function, const X_t &value, const Grad_t &direction,
+                           Grad_t &output) {
+                    { function.hessian_vector(value, direction, output) } ->
+                        std::convertible_to<bool>;
+                    { function.hessian_diagonal(value, output) } -> std::convertible_to<bool>;
+                  }) {
+      if (this->options_.solver_type == Options::Solver::LevenbergMarquardt &&
+          this->options_.linear.method == LinearSolverMethod::Pcg) {
+        if (this->hasFixed() || this->hasReduced()) return false;
+        const auto preconditioner = this->options_.linear.pcg_preconditioner;
+        if (preconditioner != PcgPreconditioner::Diagonal &&
+            preconditioner != PcgPreconditioner::UserProvided) {
+          return false;
+        }
+        return AccumulateMatrixFree(x, acc);
+      }
+    }
+    if constexpr (std::is_invocable_v<const AccFunc &, const X_t &, Grad_t &, H_t &>) {
+      matrix_free_ = false;
+      matrix_free_hessian_vector_ = {};
+      matrix_free_preconditioner_ = {};
+      cost_ = acc(x, grad_, H_);
+      NormalizeCost(cost_);
+      return cost_.isValid();
+    }
+    return false;
+  }
+
+  [[nodiscard]] bool UsesMatrixFreeSystem() const { return matrix_free_; }
+  [[nodiscard]] const Grad_t &MatrixFreeDiagonal() const { return hessian_diagonal_; }
+
+  template <typename DerivedDirection, typename DerivedOutput>
+  bool ApplyMatrixFreeHessianVector(const MatrixBase<DerivedDirection> &direction,
+                                    MatrixBase<DerivedOutput> &output) const {
+    if constexpr (std::is_same_v<DerivedDirection, Grad_t> &&
+                  std::is_same_v<DerivedOutput, Grad_t>) {
+      return matrix_free_hessian_vector_ &&
+             matrix_free_hessian_vector_(direction.derived(), output.derived());
+    } else {
+      Grad_t typed_direction = direction;
+      Grad_t typed_output = Grad_t::Zero(direction.size());
+      if (!matrix_free_hessian_vector_ ||
+          !matrix_free_hessian_vector_(typed_direction, typed_output)) {
+        return false;
+      }
+      output.derived() = typed_output;
+      return true;
+    }
+  }
+
+  template <typename DerivedRhs, typename DerivedOutput>
+  bool ApplyMatrixFreePreconditioner(const MatrixBase<DerivedRhs> &rhs,
+                                     MatrixBase<DerivedOutput> &output) const {
+    if constexpr (std::is_same_v<DerivedRhs, Grad_t> && std::is_same_v<DerivedOutput, Grad_t>) {
+      return matrix_free_preconditioner_ &&
+             matrix_free_preconditioner_(rhs.derived(), output.derived());
+    } else {
+      Grad_t typed_rhs = rhs;
+      Grad_t typed_output = Grad_t::Zero(rhs.size());
+      if (!matrix_free_preconditioner_ ||
+          !matrix_free_preconditioner_(typed_rhs, typed_output)) {
+        return false;
+      }
+      output.derived() = typed_output;
+      return true;
+    }
+  }
+
+  template <typename ApplyOperator, typename ApplyPreconditioner>
+  std::optional<Grad_t> SolveMatrixFreePCG(const Grad_t &rhs, ApplyOperator &&apply_operator,
+                                           ApplyPreconditioner &&apply_preconditioner) const {
+    if constexpr (requires(Solver_t &solver) {
+                    solver.SolveOperator(rhs, apply_operator, apply_preconditioner);
+                    solver.pcg_solution();
+                  }) {
+      if (!solver_.SolveOperator(rhs, apply_operator, apply_preconditioner)) return std::nullopt;
+      return Grad_t(solver_.pcg_solution());
+    }
+    return std::nullopt;
   }
 
   template <typename X_t, typename AccFunc>
@@ -186,18 +270,20 @@ class Optimizer2Base
       this->Clamp(grad_, this->options_.opt.grad_clipping);
       grad_squared_norm_ = grad_.squaredNorm();
       grad_max_norm_ = grad_.template lpNorm<Eigen::Infinity>();
-      if (this->options_.hessian.check_min_H_diag > 0 &&
-          (H_.diagonal().cwiseAbs().array() < this->options_.hessian.check_min_H_diag).any())
-        return false;
+      if (this->options_.hessian.check_min_H_diag > 0) {
+        const Grad_t diagonal = matrix_free_ ? hessian_diagonal_ : Grad_t(H_.diagonal());
+        if ((diagonal.cwiseAbs().array() < this->options_.hessian.check_min_H_diag).any())
+          return false;
+      }
       if constexpr (!traits::is_block_sparse_matrix_v<H_t> &&
                     !traits::is_block_tridiag_matrix_v<H_t>) {
         if (!this->options_.hessian.H_is_full && RequiresFullMatrix(this->options_.linear.method))
           CompleteSymmetricMatrix(H_);
       }
       ApplyJacobiScaling();
-      if (!defer_finalization) ApplyDamping();
+      if (!defer_finalization && !matrix_free_) ApplyDamping();
       UpdateTrustRegion(cost_.cost);
-      if (!defer_finalization) ApplyFixedStates();
+      if (!defer_finalization && !matrix_free_) ApplyFixedStates();
 
       if constexpr ((traits::is_sparse_matrix_v<H_t> || traits::is_block_sparse_matrix_v<H_t> ||
                      traits::is_block_tridiag_matrix_v<H_t>) &&
@@ -216,9 +302,9 @@ class Optimizer2Base
     } else {
       Evaluate(x, acc, true);
       if (!cost_.isValid()) return false;
-      if (!defer_finalization) ApplyDamping();
+      if (!defer_finalization && !matrix_free_) ApplyDamping();
       UpdateTrustRegion(cost_.cost);
-      if (!defer_finalization) ApplyFixedStates();
+      if (!defer_finalization && !matrix_free_) ApplyFixedStates();
       if constexpr ((traits::is_sparse_matrix_v<H_t> || traits::is_block_sparse_matrix_v<H_t>) &&
                     traits::has_reduced_v<X_t>) {
         setReduced(traits::reduced(x).second);
@@ -228,8 +314,10 @@ class Optimizer2Base
   }
 
   void FinalizeBuild() {
-    static_cast<Derived &>(*this).ApplyDamping();
-    ApplyFixedStates();
+    if (!matrix_free_) {
+      static_cast<Derived &>(*this).ApplyDamping();
+      ApplyFixedStates();
+    }
   }
 
  public:
@@ -668,6 +756,45 @@ class Optimizer2Base
   }
 
  protected:
+  template <typename X_t, typename AccFunc>
+  bool AccumulateMatrixFree(const X_t &x, const AccFunc &acc) {
+    std::nullptr_t null_hessian{};
+    if constexpr (std::is_invocable_v<const AccFunc &, const X_t &, Grad_t &,
+                                      std::nullptr_t>) {
+      cost_ = acc(x, grad_, nullptr);
+    } else if constexpr (std::is_invocable_v<const AccFunc &, const X_t &, Grad_t &,
+                                             std::nullptr_t &>) {
+      cost_ = acc(x, grad_, null_hessian);
+    } else if constexpr (std::is_invocable_v<const AccFunc &, const X_t &, Grad_t &>) {
+      cost_ = acc(x, grad_);
+    } else {
+      return false;
+    }
+    NormalizeCost(cost_);
+    if (!cost_.isValid()) return false;
+
+    hessian_diagonal_.resize(grad_.size());
+    hessian_diagonal_.setZero();
+    if (!acc.hessian_diagonal(x, hessian_diagonal_) || !hessian_diagonal_.allFinite())
+      return false;
+    matrix_free_hessian_vector_ = [&acc, &x](const Grad_t &direction, Grad_t &output) {
+      return acc.hessian_vector(x, direction, output);
+    };
+    if constexpr (requires(const AccFunc &function, const X_t &value, const Grad_t &rhs,
+                           Grad_t &output) {
+                    { function.apply_preconditioner(value, rhs, output) } ->
+                        std::convertible_to<bool>;
+                  }) {
+      matrix_free_preconditioner_ = [&acc, &x](const Grad_t &rhs, Grad_t &output) {
+        return acc.apply_preconditioner(x, rhs, output);
+      };
+    } else {
+      matrix_free_preconditioner_ = {};
+    }
+    matrix_free_ = true;
+    return true;
+  }
+
   static Solver_t MakeSolver(const Options &options) {
     const LinearSolverOptions solver_options{
         .method = options.linear.method,
@@ -704,6 +831,10 @@ class Optimizer2Base
   bool force_rebuild_next_ = false;
   /// Number of reduced parameters at the head of the system for Schur complement solve.
   Index num_reduced_ = 0;
+  Grad_t hessian_diagonal_;
+  std::function<bool(const Grad_t &, Grad_t &)> matrix_free_hessian_vector_;
+  std::function<bool(const Grad_t &, Grad_t &)> matrix_free_preconditioner_;
+  bool matrix_free_ = false;
 
  private:
   template <typename VectorType, typename SolveFree>

@@ -74,8 +74,21 @@ typedef enum tinyopt_linear_solver_t {
   TINYOPT_LINEAR_SOLVER_QR,
   TINYOPT_LINEAR_SOLVER_SVD,
   TINYOPT_LINEAR_SOLVER_SUITESPARSE,
-  TINYOPT_LINEAR_SOLVER_INCOMPLETE_CHOLESKY
+  TINYOPT_LINEAR_SOLVER_INCOMPLETE_CHOLESKY,
+  TINYOPT_LINEAR_SOLVER_PCG
 } tinyopt_linear_solver_t;
+
+typedef enum tinyopt_pcg_preconditioner_t {
+  TINYOPT_PCG_PRECONDITIONER_DIAGONAL = 0,
+  TINYOPT_PCG_PRECONDITIONER_INCOMPLETE_CHOLESKY,
+  TINYOPT_PCG_PRECONDITIONER_MODIFIED_INCOMPLETE_CHOLESKY,
+  TINYOPT_PCG_PRECONDITIONER_THRESHOLD_INCOMPLETE_CHOLESKY,
+  TINYOPT_PCG_PRECONDITIONER_BLOCK_JACOBI,
+  TINYOPT_PCG_PRECONDITIONER_SCHUR_JACOBI,
+  TINYOPT_PCG_PRECONDITIONER_ADDITIVE_SCHWARZ,
+  TINYOPT_PCG_PRECONDITIONER_TWO_LEVEL_ADDITIVE_SCHWARZ,
+  TINYOPT_PCG_PRECONDITIONER_USER_PROVIDED
+} tinyopt_pcg_preconditioner_t;
 
 typedef enum tinyopt_line_search_method_t {
   TINYOPT_LINE_SEARCH_NONE = 0,
@@ -105,6 +118,11 @@ typedef struct tinyopt_options_t {
   tinyopt_solver_t solver_type;          /* Nonlinear optimizer to use. */
   tinyopt_linear_solver_t linear_solver; /* Linear system solver to use. */
   double svd_relative_threshold;         /* Relative singular-value cutoff for SVD solvers. */
+  double pcg_tolerance;                  /* Relative residual tolerance for PCG. */
+  unsigned int pcg_max_iters;            /* Maximum number of PCG iterations. */
+  tinyopt_pcg_preconditioner_t pcg_preconditioner; /* PCG preconditioning strategy. */
+  unsigned int pcg_fill_level;           /* IC fill level (0 selects IC(0)). */
+  double pcg_drop_tolerance;              /* Relative dropping threshold for threshold IC. */
 
   int unused;                  /* TODO remove this once wasm is updated */
   int use_step_quality;        /* Use step quality (actual vs predicted reduction) for LM damping

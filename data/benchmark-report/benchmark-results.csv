@@ -31,6 +31,7 @@ tinyopt,BA block-sparse,[benchmark][bundle-adjustment][sparse],2c 200p,860872.0,
 tinyopt,BA block-sparse,[benchmark][bundle-adjustment][sparse],4c 600p,2768850.0,2768.85
 tinyopt,BA block-sparse,[benchmark][bundle-adjustment][sparse],10c 3000p,19331100.0,19331.1
 tinyopt,BA block-sparse,[benchmark][bundle-adjustment][sparse],100c 50000p,1622660000.0,1622660.0
+tinyopt,BA block-sparse PCG BlockJacobi,[benchmark][bundle-adjustment][pcg],2c 200p PCG BlockJacobi,37580800.0,37580.8
 tinyopt,BA block-sparse multithread,[benchmark][mt],1 thread,1590550000.0,1590550.0
 tinyopt,BA block-sparse multithread,[benchmark][mt],8 threads,1178890000.0,1178890.0
 ceres,PoseOptimization,[benchmark][ceres][pose][robust],20 obs L2,147152.0,147.152

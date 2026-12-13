@@ -48,6 +48,12 @@ add_test_target(tinyopt_test_linear_solvers)
 add_executable(tinyopt_test_linear_solver_structs linear_solver_structs.cpp)
 add_test_target(tinyopt_test_linear_solver_structs)
 
+add_executable(tinyopt_test_pcg pcg.cpp)
+add_test_target(tinyopt_test_pcg)
+
+add_executable(tinyopt_test_matrix_free matrix_free.cpp)
+add_test_target(tinyopt_test_matrix_free)
+
 add_executable(tinyopt_test_block_sparse_ldlt block_sparse_ldlt.cpp)
 add_test_target(tinyopt_test_block_sparse_ldlt)
 

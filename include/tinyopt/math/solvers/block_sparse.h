@@ -10,6 +10,9 @@
 #include <tinyopt/math/block_sparse_ldlt_dynamic.h>
 #include <tinyopt/math/matrix_conversion.h>
 #include <tinyopt/math/solvers/base.h>
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+#include <tinyopt/math/solvers/pcg.h>
+#endif
 #include <tinyopt/types.h>
 
 namespace tinyopt {
@@ -92,6 +95,22 @@ struct BlockSparseLinearSolvers {
         (num_reduced_ > 0 && !options.allow_schur)) {
       return std::nullopt;
     }
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+    if (options.method == LinearSolverMethod::Pcg) {
+      if (options.pcg_preconditioner == PcgPreconditioner::SchurJacobi) {
+        const auto reduced_blocks = ReducedBlockSizes(H, num_reduced_);
+        if (reduced_blocks.empty() ||
+            !pcg_.SolveSchur(H.toSparse(), rhs, options, num_reduced_, reduced_blocks)) {
+          return std::nullopt;
+        }
+      } else if (!pcg_.Solve(H.toSparse(), rhs, options, num_reduced_, BlockSizes(H))) {
+        return std::nullopt;
+      }
+      return pcg_.solution();
+    }
+#else
+    if (options.method == LinearSolverMethod::Pcg) return std::nullopt;
+#endif
     if (!analyzed_ || !ldlt_.matchesStructure(H)) {
       if (!Analyze(H, num_reduced_)) return std::nullopt;
     }
@@ -143,6 +162,30 @@ struct BlockSparseLinearSolvers {
   [[nodiscard]] Index Dims() const { return dims; }
 
  private:
+  static std::vector<int> BlockSizes(const BlockMatrix& H) {
+    std::vector<int> sizes;
+    for (size_t type = 0; type < BlockMatrix::kNumBlockTypes; ++type) {
+      for (Index block = 0; block < H.num_blocks(type); ++block) {
+        sizes.push_back(BlockMatrix::kBlockSizes[type]);
+      }
+    }
+    return sizes;
+  }
+
+  static std::vector<int> ReducedBlockSizes(const BlockMatrix& H, Index num_reduced) {
+    std::vector<int> sizes;
+    Index total = 0;
+    for (size_t type = 0; type < BlockMatrix::kNumBlockTypes && total < num_reduced; ++type) {
+      for (Index block = 0; block < H.num_blocks(type) && total < num_reduced; ++block) {
+        const int size = BlockMatrix::kBlockSizes[type];
+        if (total + size > num_reduced) return {};
+        sizes.push_back(size);
+        total += size;
+      }
+    }
+    return total == num_reduced ? sizes : std::vector<int>{};
+  }
+
   static bool IsGroupBoundary(const BlockMatrix& H, Index dimension) {
     if (dimension == 0) return true;
     for (size_t type = 0; type < BlockMatrix::kNumBlockTypes; ++type) {
@@ -152,6 +195,9 @@ struct BlockSparseLinearSolvers {
   }
 
   LDLTType ldlt_;
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  PcgSolver<Scalar> pcg_;
+#endif
   std::uint16_t num_threads_ = 1;
   bool analyzed_ = false;
   bool computed_ = false;
@@ -216,6 +262,17 @@ struct BlockSparseLinearSolvers<BlockSparseMatrix<Scalar, Dynamic>> {
 
   std::optional<Vector<Scalar, Dynamic>> Solve(const BlockMatrix& H,
                                                const Vector<Scalar, Dynamic>& rhs) {
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+    if (options.method == LinearSolverMethod::Pcg) {
+      if (num_reduced_ != 0 ||
+          !pcg_.Solve(H.toSparse(), rhs, options, num_reduced_, BlockSizes(H))) {
+        return std::nullopt;
+      }
+      return pcg_.solution();
+    }
+#else
+    if (options.method == LinearSolverMethod::Pcg) return std::nullopt;
+#endif
     if (!analyzed_ || !ldlt_.matchesStructure(H)) {
       if (!Analyze(H, num_reduced_)) return std::nullopt;
     }
@@ -260,7 +317,20 @@ struct BlockSparseLinearSolvers<BlockSparseMatrix<Scalar, Dynamic>> {
   [[nodiscard]] Index Dims() const { return dims; }
 
  private:
+  static std::vector<int> BlockSizes(const BlockMatrix& H) {
+    std::vector<int> sizes;
+    for (int type = 0; type < H.num_block_types(); ++type) {
+      for (Index block = 0; block < H.num_blocks(type); ++block) {
+        sizes.push_back(H.block_size(type));
+      }
+    }
+    return sizes;
+  }
+
   LDLTType ldlt_;
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
+  PcgSolver<Scalar> pcg_;
+#endif
   std::uint16_t num_threads_ = 1;
   bool analyzed_ = false;
   bool computed_ = false;

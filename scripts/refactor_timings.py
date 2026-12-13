@@ -177,6 +177,7 @@ def measure() -> dict[str, object]:
             "-DTINYOPT_BUILD_BENCHMARKS=ON",
             "-DTINYOPT_USE_CCACHE=OFF",
             "-DTINYOPT_BUILD_CERES=OFF",
+            "-DTINYOPT_ENABLE_LINEAR_SOLVER_PCG=ON",
         )
     )
     run(

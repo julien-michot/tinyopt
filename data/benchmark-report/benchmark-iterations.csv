@@ -31,6 +31,7 @@ Bundle adjustment,2c 200p,tinyopt,9,True
 Bundle adjustment,4c 600p,tinyopt,5,True
 Bundle adjustment,10c 3000p,tinyopt,5,True
 Bundle adjustment,100c 50000p,tinyopt,15,True
+Bundle adjustment,2c 200p PCG BlockJacobi,tinyopt,9,True
 Bundle adjustment,100c 50000p MT (1 thread),tinyopt,15,True
 Bundle adjustment,100c 50000p MT (8 threads),tinyopt,15,True
 Robust pose,20o L2,ceres,19,True
