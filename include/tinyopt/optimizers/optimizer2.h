@@ -5,6 +5,7 @@
 
 #include <concepts>
 #include <functional>
+#include <type_traits>
 
 #include <tinyopt/covariance.h>
 #include <tinyopt/math/block_sparse.h>
@@ -172,14 +173,12 @@ class Optimizer2Base
   bool Accumulate(const X_t &x, const AccFunc &acc) {
     if constexpr (requires(const AccFunc &function, const X_t &value, const Grad_t &direction,
                            Grad_t &output) {
-                    { function.has_hessian_vector() } -> std::convertible_to<bool>;
                     { function.hessian_vector(value, direction, output) } ->
                         std::convertible_to<bool>;
                     { function.hessian_diagonal(value, output) } -> std::convertible_to<bool>;
                   }) {
       if (this->options_.solver_type == Options::Solver::LevenbergMarquardt &&
-          this->options_.linear.method == LinearSolverMethod::Pcg &&
-          acc.has_hessian_vector()) {
+          this->options_.linear.method == LinearSolverMethod::Pcg) {
         if (this->hasFixed() || this->hasReduced()) return false;
         const auto preconditioner = this->options_.linear.pcg_preconditioner;
         if (preconditioner != PcgPreconditioner::Diagonal &&
@@ -203,12 +202,54 @@ class Optimizer2Base
   [[nodiscard]] bool UsesMatrixFreeSystem() const { return matrix_free_; }
   [[nodiscard]] const Grad_t &MatrixFreeDiagonal() const { return hessian_diagonal_; }
 
-  bool ApplyMatrixFreeHessianVector(const Grad_t &direction, Grad_t &output) const {
-    return matrix_free_hessian_vector_ && matrix_free_hessian_vector_(direction, output);
+  template <typename DerivedDirection, typename DerivedOutput>
+  bool ApplyMatrixFreeHessianVector(const MatrixBase<DerivedDirection> &direction,
+                                    MatrixBase<DerivedOutput> &output) const {
+    if constexpr (std::is_same_v<DerivedDirection, Grad_t> &&
+                  std::is_same_v<DerivedOutput, Grad_t>) {
+      return matrix_free_hessian_vector_ &&
+             matrix_free_hessian_vector_(direction.derived(), output.derived());
+    } else {
+      Grad_t typed_direction = direction;
+      Grad_t typed_output = Grad_t::Zero(direction.size());
+      if (!matrix_free_hessian_vector_ ||
+          !matrix_free_hessian_vector_(typed_direction, typed_output)) {
+        return false;
+      }
+      output.derived() = typed_output;
+      return true;
+    }
   }
 
-  bool ApplyMatrixFreePreconditioner(const Grad_t &rhs, Grad_t &output) const {
-    return matrix_free_preconditioner_ && matrix_free_preconditioner_(rhs, output);
+  template <typename DerivedRhs, typename DerivedOutput>
+  bool ApplyMatrixFreePreconditioner(const MatrixBase<DerivedRhs> &rhs,
+                                     MatrixBase<DerivedOutput> &output) const {
+    if constexpr (std::is_same_v<DerivedRhs, Grad_t> && std::is_same_v<DerivedOutput, Grad_t>) {
+      return matrix_free_preconditioner_ &&
+             matrix_free_preconditioner_(rhs.derived(), output.derived());
+    } else {
+      Grad_t typed_rhs = rhs;
+      Grad_t typed_output = Grad_t::Zero(rhs.size());
+      if (!matrix_free_preconditioner_ ||
+          !matrix_free_preconditioner_(typed_rhs, typed_output)) {
+        return false;
+      }
+      output.derived() = typed_output;
+      return true;
+    }
+  }
+
+  template <typename ApplyOperator, typename ApplyPreconditioner>
+  std::optional<Grad_t> SolveMatrixFreePCG(const Grad_t &rhs, ApplyOperator &&apply_operator,
+                                           ApplyPreconditioner &&apply_preconditioner) const {
+    if constexpr (requires(Solver_t &solver) {
+                    solver.SolveOperator(rhs, apply_operator, apply_preconditioner);
+                    solver.pcg_solution();
+                  }) {
+      if (!solver_.SolveOperator(rhs, apply_operator, apply_preconditioner)) return std::nullopt;
+      return Grad_t(solver_.pcg_solution());
+    }
+    return std::nullopt;
   }
 
   template <typename X_t, typename AccFunc>

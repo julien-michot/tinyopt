@@ -10,7 +10,9 @@
 #include <tinyopt/math/block_sparse_ldlt_dynamic.h>
 #include <tinyopt/math/matrix_conversion.h>
 #include <tinyopt/math/solvers/base.h>
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
 #include <tinyopt/math/solvers/pcg.h>
+#endif
 #include <tinyopt/types.h>
 
 namespace tinyopt {
@@ -93,6 +95,7 @@ struct BlockSparseLinearSolvers {
         (num_reduced_ > 0 && !options.allow_schur)) {
       return std::nullopt;
     }
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
     if (options.method == LinearSolverMethod::Pcg) {
       if (options.pcg_preconditioner == PcgPreconditioner::SchurJacobi) {
         const auto reduced_blocks = ReducedBlockSizes(H, num_reduced_);
@@ -105,6 +108,9 @@ struct BlockSparseLinearSolvers {
       }
       return pcg_.solution();
     }
+#else
+    if (options.method == LinearSolverMethod::Pcg) return std::nullopt;
+#endif
     if (!analyzed_ || !ldlt_.matchesStructure(H)) {
       if (!Analyze(H, num_reduced_)) return std::nullopt;
     }
@@ -189,7 +195,9 @@ struct BlockSparseLinearSolvers {
   }
 
   LDLTType ldlt_;
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
   PcgSolver<Scalar> pcg_;
+#endif
   std::uint16_t num_threads_ = 1;
   bool analyzed_ = false;
   bool computed_ = false;
@@ -254,6 +262,7 @@ struct BlockSparseLinearSolvers<BlockSparseMatrix<Scalar, Dynamic>> {
 
   std::optional<Vector<Scalar, Dynamic>> Solve(const BlockMatrix& H,
                                                const Vector<Scalar, Dynamic>& rhs) {
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
     if (options.method == LinearSolverMethod::Pcg) {
       if (num_reduced_ != 0 ||
           !pcg_.Solve(H.toSparse(), rhs, options, num_reduced_, BlockSizes(H))) {
@@ -261,6 +270,9 @@ struct BlockSparseLinearSolvers<BlockSparseMatrix<Scalar, Dynamic>> {
       }
       return pcg_.solution();
     }
+#else
+    if (options.method == LinearSolverMethod::Pcg) return std::nullopt;
+#endif
     if (!analyzed_ || !ldlt_.matchesStructure(H)) {
       if (!Analyze(H, num_reduced_)) return std::nullopt;
     }
@@ -316,7 +328,9 @@ struct BlockSparseLinearSolvers<BlockSparseMatrix<Scalar, Dynamic>> {
   }
 
   LDLTType ldlt_;
+#if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
   PcgSolver<Scalar> pcg_;
+#endif
   std::uint16_t num_threads_ = 1;
   bool analyzed_ = false;
   bool computed_ = false;

@@ -28,8 +28,6 @@ struct Quadratic {
     return tinyopt::Cost(0.5 * residual.dot(gradient), static_cast<int>(x.size()));
   }
 
-  bool has_hessian_vector() const { return true; }
-
   bool hessian_vector(const Vector&, const Vector& direction, Vector& output) const {
     output.noalias() = hessian * direction;
     return true;

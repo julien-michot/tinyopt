@@ -184,8 +184,9 @@ class PcgSolver {
     if (!std::isfinite(residual_preconditioned) || residual_preconditioned <= Scalar(0)) return false;
 
     product_.resize(rhs.size());
+    workspace_.resize(rhs.size());
     for (uint32_t iteration = 0; iteration < options.pcg_max_iters; ++iteration) {
-      if (!apply_operator(direction_, product_) || !product_.allFinite()) return false;
+      if (!apply_operator(direction_, product_, workspace_) || !product_.allFinite()) return false;
       const Scalar curvature = direction_.dot(product_);
       if (!std::isfinite(curvature) || curvature <= Scalar(0)) return false;
       const Scalar alpha = residual_preconditioned / curvature;
@@ -644,6 +645,7 @@ class PcgSolver {
   VectorType preconditioned_;
   VectorType direction_;
   VectorType product_;
+  VectorType workspace_;
   std::vector<LocalFactor> block_factors_;
   std::vector<LocalFactor> local_factors_;
   std::vector<Index> coarse_map_;

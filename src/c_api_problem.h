@@ -105,10 +105,6 @@ class MatrixFreeHessianCallback {
         apply_preconditioner_(problem.apply_preconditioner),
         user_data_(problem.user_data) {}
 
-  bool has_hessian_vector() const {
-    return hessian_vector_ != nullptr && hessian_diagonal_ != nullptr;
-  }
-
   template <typename Gradient, typename Hessian>
   Cost operator()(const Params& params, Gradient& gradient, Hessian&& hessian) const {
     Scalar cost = 0;
@@ -125,7 +121,7 @@ class MatrixFreeHessianCallback {
 
   bool hessian_vector(const Params& params, const Vector<Scalar, Dynamic>& direction,
                       Vector<Scalar, Dynamic>& output) const {
-    if (!has_hessian_vector()) return false;
+    if (hessian_vector_ == nullptr || hessian_diagonal_ == nullptr) return false;
     if (hessian_vector_(params.values.data(), static_cast<int>(params.dims()), direction.data(),
                         output.data(), user_data_) != 0) {
       throw UserStopRequested{};

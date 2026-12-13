@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include <tinyopt/optimizers/optimizer2.h>
 
 namespace tinyopt::lm {
@@ -124,8 +126,6 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
   void ResizeStrategy(tinyopt::Index dims) override {
     if (this->options_.lm.jacobi_scaling) state_.scaling.resize(dims);
-    matrix_free_raw_direction_.resize(dims);
-    matrix_free_raw_product_.resize(dims);
   }
   bool ShouldRebuildLinearSystem() const override { return state_.rebuild_linear_system; }
   void ToSolverCoordinatesInPlace(typename Base::Grad_t &step) const override {
@@ -173,21 +173,22 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
     const bool jacobi_scaling = this->options_.lm.jacobi_scaling;
     const auto& diagonal = this->MatrixFreeDiagonal();
     const auto apply_operator = [this, jacobi_scaling, &diagonal](const auto& direction,
-                                                                  auto& output) {
-      auto& raw_direction = matrix_free_raw_direction_;
-      auto& raw_product = matrix_free_raw_product_;
-      raw_direction = direction;
-      if (jacobi_scaling) raw_direction.array() *= state_.scaling.array();
-      raw_product.setZero();
-      if (!this->ApplyMatrixFreeHessianVector(raw_direction, raw_product) ||
-          !raw_product.allFinite()) {
+                                                                  auto& output, auto& workspace) {
+      const auto& operator_direction = [&]() -> const auto& {
+        if (jacobi_scaling) {
+          workspace.array() = state_.scaling.array() * direction.array();
+          return workspace;
+        }
+        return direction;
+      }();
+      if (!this->ApplyMatrixFreeHessianVector(operator_direction, output) ||
+          !output.allFinite()) {
         return false;
       }
       if (jacobi_scaling) {
-        output.array() = state_.scaling.array() * raw_product.array() +
+        output.array() = state_.scaling.array() * output.array() +
                          state_.lambda * direction.array();
       } else {
-        output = raw_product;
         output.array() += state_.lambda * diagonal.array() * direction.array();
       }
       return output.allFinite();
@@ -195,14 +196,7 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
     const auto apply_preconditioner = [this, jacobi_scaling, &diagonal](const auto& rhs,
                                                                         auto& output) {
       if (this->options_.linear.pcg_preconditioner == PcgPreconditioner::UserProvided) {
-        matrix_free_raw_direction_ = rhs;
-        matrix_free_raw_product_.setZero();
-        if (!this->ApplyMatrixFreePreconditioner(matrix_free_raw_direction_,
-                                                 matrix_free_raw_product_)) {
-          return false;
-        }
-        output = matrix_free_raw_product_;
-        return output.allFinite();
+        return this->ApplyMatrixFreePreconditioner(rhs, output) && output.allFinite();
       }
       if (jacobi_scaling) {
         const Scalar factor = Scalar(1) + state_.lambda;
@@ -217,13 +211,13 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
     };
 
     Grad_t rhs = -this->grad_;
-    if (!matrix_free_pcg_.SolveOperator(rhs, this->options_.linear, apply_operator,
-                                        apply_preconditioner)) {
+    auto maybe_step = this->SolveMatrixFreePCG(rhs, apply_operator, apply_preconditioner);
+    if (!maybe_step) {
       predicted_reduction_ = Scalar(0);
       return std::nullopt;
     }
 
-    Grad_t step = matrix_free_pcg_.solution();
+    Grad_t step = std::move(*maybe_step);
     if (jacobi_scaling) {
       predicted_reduction_ = Scalar(0.5) *
                              (-this->grad_.dot(step) + state_.lambda * step.squaredNorm());
@@ -261,9 +255,6 @@ class Optimizer : public tinyopt::Optimizer2Base<Optimizer<Hessian_t>, Hessian_t
   }
 
   State state_;
-  mutable PcgSolver<typename Base::Scalar> matrix_free_pcg_;
-  mutable typename Base::Grad_t matrix_free_raw_direction_;
-  mutable typename Base::Grad_t matrix_free_raw_product_;
   mutable typename Base::Scalar predicted_reduction_ = 0;
 };
 
