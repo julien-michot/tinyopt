@@ -60,7 +60,7 @@ struct DenseLinearSolvers {
   Eigen::JacobiSVD<MatrixType, Eigen::ComputeFullU | Eigen::ComputeFullV> svd_;
 #endif
 #if defined(TINYOPT_ENABLE_LINEAR_SOLVER_PCG)
-  PcgSolver<Scalar> pcg_;
+  std::optional<PcgSolver<Scalar>> pcg_;
 #endif
 
   explicit DenseLinearSolvers(LinearSolverMethod m = LinearSolverMethod::LDLT,
@@ -259,12 +259,16 @@ struct DenseLinearSolvers {
   bool SolveOperator(const MatrixBase<DerivedB> &rhs, ApplyOperator &&apply_operator,
                      ApplyPreconditioner &&apply_preconditioner) {
     if (options.method != LinearSolverMethod::Pcg || rhs.size() <= 0) return false;
+    if (!pcg_) pcg_.emplace();
     Vector<Scalar, Dynamic> dense_rhs = rhs;
-    return pcg_.SolveOperator(dense_rhs, options, std::forward<ApplyOperator>(apply_operator),
-                              std::forward<ApplyPreconditioner>(apply_preconditioner));
+    return pcg_->SolveOperator(dense_rhs, options, std::forward<ApplyOperator>(apply_operator),
+                               std::forward<ApplyPreconditioner>(apply_preconditioner));
   }
 
-  [[nodiscard]] const Vector<Scalar, Dynamic> &pcg_solution() const { return pcg_.solution(); }
+  [[nodiscard]] const Vector<Scalar, Dynamic> &pcg_solution() const {
+    static const Vector<Scalar, Dynamic> empty_solution;
+    return pcg_ ? pcg_->solution() : empty_solution;
+  }
 #endif
 
   template <typename DerivedA, typename DerivedB>

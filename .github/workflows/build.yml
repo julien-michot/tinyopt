@@ -99,6 +99,7 @@ jobs:
         run: |-
               cmake ./ -B build -DCMAKE_BUILD_TYPE=Debug \
               -DTINYOPT_BUILD_TESTS=ON \
+              -DTINYOPT_ENABLE_LINEAR_SOLVER_PCG=ON \
               -DTINYOPT_BUILD_DOCS=OFF \
               -DCMAKE_PREFIX_PATH=$(brew --prefix) \
               -DEigen3_DIR=$(brew --prefix eigen)/share/eigen3/cmake
