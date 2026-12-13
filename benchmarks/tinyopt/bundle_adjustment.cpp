@@ -65,7 +65,7 @@ TEST_CASE("BA block-sparse PCG BlockJacobi", "[benchmark][bundle-adjustment][pcg
   Options options = CreateBundleAdjustmentOptions();
   options.stop.max_iters = 100;
   options.linear.method = LinearSolverMethod::Pcg;
-  options.linear.pcg_preconditioner = PcgPreconditioner::BlockJacobi;
+  options.linear.pcg_preconditioner = PcgPreconditioner::SchurJacobi;
   options.linear.pcg_tolerance = 1e-8;
   options.linear.pcg_max_iters = 1000;
 
